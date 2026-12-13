@@ -963,6 +963,8 @@ static const struct
     {"gsm_vmode", CONFIG_ITEM_GSMVMODE},
     {"gsm_x_offset", CONFIG_ITEM_GSMXOFFSET},
     {"gsm_y_offset", CONFIG_ITEM_GSMYOFFSET},
+    {"gsm_h_scale", CONFIG_ITEM_GSMHSCALE},
+    {"gsm_v_scale", CONFIG_ITEM_GSMVSCALE},
     {"gsm_field_fix", CONFIG_ITEM_GSMFIELDFIX},
     {"cheat_source", CONFIG_ITEM_CHEATSSOURCE},
     {"cheat_enable", CONFIG_ITEM_ENABLECHEAT},

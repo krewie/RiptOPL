@@ -51,6 +51,8 @@ struct GsmConfig_t
     int k576P_fix;
     int kGsDxDyOffsetSupported;
     int FIELD_fix;
+    u8 h_scale;
+    u8 v_scale;
 };
 
 

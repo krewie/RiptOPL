@@ -1842,6 +1842,18 @@ struct UIItem diaGSConfig[] = {
     {UI_ENUM, GSMCFG_GSMVMODE, 1, 1, _STR_HINT_GSMVMODE, 0, 0, {.intvalue = {0, 0}}},
     {UI_BREAK},
 
+    // Horizontal magnification
+    {UI_LABEL, 0, 1, 1, -1, -40, 0, {.label = {"H-Magnification", -1}}},
+    {UI_SPACER},
+    {UI_INT, GSMCFG_GSMHSCALE, 1, 1, -1, -5, 0, {.intvalue = {0, 0, 0, 16}}},
+    {UI_BREAK},
+
+    // Vertical magnification
+    {UI_LABEL, 0, 1, 1, -1, -40, 0, {.label = {"V-Magnification", -1}}},
+    {UI_SPACER},
+    {UI_INT, GSMCFG_GSMVSCALE, 1, 1, -1, -5, 0, {.intvalue = {0, 0, 0, 4}}},
+    {UI_BREAK},
+
     {UI_LABEL, 0, 1, 1, -1, -40, 0, {.label = {NULL, _STR_XOFFSET}}},
     {UI_SPACER},
     {UI_INT, GSMCFG_GSMXOFFSET, 1, 1, _STR_HINT_XOFFSET, -5, 0, {.intvalue = {0, 0, -100, 100}}},

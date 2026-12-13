@@ -62,7 +62,7 @@ GSMSourceGSRegs:    .space 88
 GSMDestGSRegs:      .space 88
 
 .globl GSMFlags
-GSMFlags: .space 20 # the last byte: TRACK_ONLY (RetroAchievements cards, the in-game menu)
+GSMFlags: .space 22 # the last byte: TRACK_ONLY (RetroAchievements cards, the in-game menu)
 
 .p2align 4                                          # align 16 bytes (IMPORTANT!!!)
 
@@ -751,7 +751,11 @@ have_DISPLAY_write_1:
     addi    $t6, $t5, 1                             # t6 = Target_Width = Target_DW + 1
     divu    $t6, $t4                                # LO = Target_Width_Scale = Target_Width / Source_Pixels_Width
     mflo    $t0                                     # t0 = LO = Target_Width_Scale
-    bne     $t0, $zero, have_DISPLAY_write_2        # in case of (!Target_Width_Scale)
+
+    lbu     $t1, H_scale($s2)
+    movn    $t0, $t1, $t1
+
+    bne     $t0, $zero, have_DISPLAY_write_2
     nop                                             # {
     or      $t7, $zero, $t5                         #   t7 = Target_DW = Target_Width - 1
     sub     $t0, $t6, $t4                           #   t0 = Target_Width - Source_Pixels_Width
@@ -832,8 +836,13 @@ have_DISPLAY_write_7:
     mflo    $t4                                     # t4 = LO = Source_Pixels_Height
     addi    $t6, $t5, 1                             # t6 = Target_Height = Target_DH + 1
     divu    $t6, $t4                                # LO = Target_Height_Scale = Target_Height / Source_Pixels_Height
+
     mflo    $t0                                     # t0 = LO = Target_Height_Scale
-    bne     $t0, $zero, have_DISPLAY_write_8        # in case of (!Target_Height_Scale)
+
+    lbu     $t1, V_scale($s2)
+    movn    $t0, $t1, $t1
+
+    bne     $t0, $zero, have_DISPLAY_write_8
     nop                                             # {
     or      $t7, $zero, $t5                         #   t7 = Target_DH = Target_Height - 1
     sub     $t0, $t6, $t4                           #   t0 = Target_Height - Source_Pixels_Height

@@ -127,6 +127,8 @@ static int EnableGSM;
 static int GSMVMode;
 static int GSMXOffset;
 static int GSMYOffset;
+static int GSMHScale;
+static int GSMVScale;
 static int GSMFIELDFix;
 // Set while the GSM page is being shown as the GLOBAL defaults page (Settings -> Display Settings),
 // where there is no game and therefore no per-game config set: the load/save legs must stay off
@@ -956,6 +958,8 @@ static void guiGameSetGSMSettingsState(void)
         configRemoveKey(configSet, CONFIG_ITEM_GSMVMODE);
         configRemoveKey(configSet, CONFIG_ITEM_GSMXOFFSET);
         configRemoveKey(configSet, CONFIG_ITEM_GSMYOFFSET);
+        configRemoveKey(configSet, CONFIG_ITEM_GSMHSCALE);
+        configRemoveKey(configSet, CONFIG_ITEM_GSMVSCALE);
         configRemoveKey(configSet, CONFIG_ITEM_GSMFIELDFIX);
         guiGameLoadGSMConfig(configSet, configGetByType(CONFIG_GAME));
     } else if (previousSource != gGSMSource && gGSMSource == SETTINGS_PERGAME_MIXED) {
@@ -973,6 +977,8 @@ static void guiGameSetGSMSettingsState(void)
     diaSetEnabled(diaGSConfig, GSMCFG_GSMVMODE, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMXOFFSET, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMYOFFSET, EnableGSM);
+    diaSetEnabled(diaGSConfig, GSMCFG_GSMHSCALE, EnableGSM);
+    diaSetEnabled(diaGSConfig, GSMCFG_GSMVSCALE, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMFIELDFIX, EnableGSM);
 }
 
@@ -1072,6 +1078,8 @@ int guiGameShowGSConfig(int forceGlobal)
     diaSetEnabled(diaGSConfig, GSMCFG_GSMVMODE, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMXOFFSET, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMYOFFSET, EnableGSM);
+    diaSetEnabled(diaGSConfig, GSMCFG_GSMHSCALE, EnableGSM);
+    diaSetEnabled(diaGSConfig, GSMCFG_GSMVSCALE, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMFIELDFIX, EnableGSM);
 
     int ret = diaExecuteDialog(diaGSConfig, -1, 1, &guiGameGSMUpdater);
@@ -1723,6 +1731,8 @@ static void guiGameSaveGSMGlobalConfig(config_set_t *configGame)
     diaGetInt(diaGSConfig, GSMCFG_GSMVMODE, &GSMVMode);
     diaGetInt(diaGSConfig, GSMCFG_GSMXOFFSET, &GSMXOffset);
     diaGetInt(diaGSConfig, GSMCFG_GSMYOFFSET, &GSMYOffset);
+    diaGetInt(diaGSConfig, GSMCFG_GSMHSCALE, &GSMHScale);
+    diaGetInt(diaGSConfig, GSMCFG_GSMVSCALE, &GSMVScale);
     diaGetInt(diaGSConfig, GSMCFG_GSMFIELDFIX, &GSMFIELDFix);
 
 #ifdef GSM_1080P
@@ -1733,6 +1743,8 @@ static void guiGameSaveGSMGlobalConfig(config_set_t *configGame)
     configSetInt(configGame, CONFIG_ITEM_GSMVMODE, GSMVMode);
     configSetInt(configGame, CONFIG_ITEM_GSMXOFFSET, GSMXOffset);
     configSetInt(configGame, CONFIG_ITEM_GSMYOFFSET, GSMYOffset);
+    configSetInt(configGame, CONFIG_ITEM_GSMHSCALE, GSMHScale);
+    configSetInt(configGame, CONFIG_ITEM_GSMVSCALE, GSMVScale);
     configSetInt(configGame, CONFIG_ITEM_GSMFIELDFIX, GSMFIELDFix);
 }
 
@@ -2041,6 +2053,8 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
     diaGetInt(diaGSConfig, GSMCFG_GSMVMODE, &GSMVMode);
     diaGetInt(diaGSConfig, GSMCFG_GSMXOFFSET, &GSMXOffset);
     diaGetInt(diaGSConfig, GSMCFG_GSMYOFFSET, &GSMYOffset);
+    diaGetInt(diaGSConfig, GSMCFG_GSMHSCALE, &GSMHScale);
+    diaGetInt(diaGSConfig, GSMCFG_GSMVSCALE, &GSMVScale);
     diaGetInt(diaGSConfig, GSMCFG_GSMFIELDFIX, &GSMFIELDFix);
 
 #ifdef GSM_1080P
@@ -2060,6 +2074,8 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
             result = configSetInt(configSet, CONFIG_ITEM_GSMVMODE, GSMVMode);
         result = configSetInt(configSet, CONFIG_ITEM_GSMXOFFSET, GSMXOffset);
         result = configSetInt(configSet, CONFIG_ITEM_GSMYOFFSET, GSMYOffset);
+        result = configSetInt(configSet, CONFIG_ITEM_GSMHSCALE, GSMHScale);
+        result = configSetInt(configSet, CONFIG_ITEM_GSMVSCALE, GSMVScale);
         result = configSetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, GSMFIELDFix);
     } else if (gGSMSource == SETTINGS_PERGAME) {
         result = configSetInt(configSet, CONFIG_ITEM_GSMSOURCE, gGSMSource);
@@ -2087,6 +2103,9 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
         else
             configRemoveKey(configSet, CONFIG_ITEM_GSMYOFFSET);
 
+        result = configSetInt(configSet, CONFIG_ITEM_GSMHSCALE, GSMHScale);
+        result = configSetInt(configSet, CONFIG_ITEM_GSMVSCALE, GSMVScale);
+
         if (GSMFIELDFix != 0)
             result = configSetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, GSMFIELDFix);
         else
@@ -2099,6 +2118,8 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
             configSetInt(configGame, CONFIG_ITEM_GSMVMODE, GSMVMode);
         configSetInt(configGame, CONFIG_ITEM_GSMXOFFSET, GSMXOffset);
         configSetInt(configGame, CONFIG_ITEM_GSMYOFFSET, GSMYOffset);
+        configSetInt(configGame, CONFIG_ITEM_GSMHSCALE, GSMHScale);
+        configSetInt(configGame, CONFIG_ITEM_GSMVSCALE, GSMVScale);
         configSetInt(configGame, CONFIG_ITEM_GSMFIELDFIX, GSMFIELDFix);
     }
 
@@ -2272,6 +2293,8 @@ void guiGameRemoveGlobalSettings(config_set_t *configGame)
         configRemoveKey(configGame, CONFIG_ITEM_GSMVMODE);
         configRemoveKey(configGame, CONFIG_ITEM_GSMXOFFSET);
         configRemoveKey(configGame, CONFIG_ITEM_GSMYOFFSET);
+        configRemoveKey(configGame, CONFIG_ITEM_GSMHSCALE);
+        configRemoveKey(configGame, CONFIG_ITEM_GSMVSCALE);
         configRemoveKey(configGame, CONFIG_ITEM_GSMFIELDFIX);
         // OSD Language
         configRemoveKey(configGame, CONFIG_ITEM_OSD_SETTINGS_LANGID);
@@ -2319,6 +2342,8 @@ void guiGameRemoveSettings(config_set_t *configSet)
         configRemoveKey(configSet, CONFIG_ITEM_GSMVMODE);
         configRemoveKey(configSet, CONFIG_ITEM_GSMXOFFSET);
         configRemoveKey(configSet, CONFIG_ITEM_GSMYOFFSET);
+        configRemoveKey(configSet, CONFIG_ITEM_GSMHSCALE);
+        configRemoveKey(configSet, CONFIG_ITEM_GSMVSCALE);
         configRemoveKey(configSet, CONFIG_ITEM_GSMFIELDFIX);
 
         // Cheats
@@ -2407,6 +2432,8 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
     GSMVMode = 0;
     GSMXOffset = 0;
     GSMYOffset = 0;
+    GSMHScale = 0;
+    GSMVScale = 0;
     GSMFIELDFix = 0;
 
     // set global settings.
@@ -2415,6 +2442,8 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
     configGetInt(configGame, CONFIG_ITEM_GSMVMODE, &GSMVMode);
     configGetInt(configGame, CONFIG_ITEM_GSMXOFFSET, &GSMXOffset);
     configGetInt(configGame, CONFIG_ITEM_GSMYOFFSET, &GSMYOffset);
+    configGetInt(configGame, CONFIG_ITEM_GSMHSCALE, &GSMHScale);
+    configGetInt(configGame, CONFIG_ITEM_GSMVSCALE, &GSMVScale);
     configGetInt(configGame, CONFIG_ITEM_GSMFIELDFIX, &GSMFIELDFix);
 
     // override global with per-game settings if available and selected.
@@ -2425,29 +2454,52 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
     } else {
         configGetInt(configSet, CONFIG_ITEM_GSMSOURCE, &gGSMSource);
     }
+
     if (gGSMSource == SETTINGS_PERGAME_MIXED) {
         // Per-key: the globals were already loaded above, so only OVERRIDE where the game has its
         // own key. An absent $GSMVMode is a deliberate Default (the save leg removed it), so show
         // the Default row rather than the inherited value -- otherwise the user could not tell
         // "following global" from "pinned to the same mode".
         configGetInt(configSet, CONFIG_ITEM_ENABLEGSM, &EnableGSM);
+
         if (!configGetInt(configSet, CONFIG_ITEM_GSMVMODE, &GSMVMode))
             GSMVMode = GSM_VMODE_DEFAULT_IDX;
+
         configGetInt(configSet, CONFIG_ITEM_GSMXOFFSET, &GSMXOffset);
         configGetInt(configSet, CONFIG_ITEM_GSMYOFFSET, &GSMYOffset);
+        configGetInt(configSet, CONFIG_ITEM_GSMHSCALE, &GSMHScale);
+        configGetInt(configSet, CONFIG_ITEM_GSMVSCALE, &GSMVScale);
         configGetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, &GSMFIELDFix);
+
     } else if (gGSMSource == SETTINGS_PERGAME) {
         if (!configGetInt(configSet, CONFIG_ITEM_ENABLEGSM, &EnableGSM))
             EnableGSM = 0;
+
         if (!configGetInt(configSet, CONFIG_ITEM_GSMVMODE, &GSMVMode))
             GSMVMode = 0;
+
         if (!configGetInt(configSet, CONFIG_ITEM_GSMXOFFSET, &GSMXOffset))
             GSMXOffset = 0;
+
         if (!configGetInt(configSet, CONFIG_ITEM_GSMYOFFSET, &GSMYOffset))
             GSMYOffset = 0;
+
+        if (!configGetInt(configSet, CONFIG_ITEM_GSMHSCALE, &GSMHScale))
+            GSMHScale = 0;
+
+        if (!configGetInt(configSet, CONFIG_ITEM_GSMVSCALE, &GSMVScale))
+            GSMVScale = 0;
+
         if (!configGetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, &GSMFIELDFix))
             GSMFIELDFix = 0;
     }
+
+    // Validate magnification values.
+    if (GSMHScale < 0 || GSMHScale > 16)
+        GSMHScale = 0;
+
+    if (GSMVScale < 0 || GSMVScale > 4)
+        GSMVScale = 0;
 
 #ifdef GSM_1080P
     // What the 1080p confirmation compares against at save time.
@@ -2461,6 +2513,8 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
     diaSetInt(diaGSConfig, GSMCFG_GSMVMODE, GSMVMode);
     diaSetInt(diaGSConfig, GSMCFG_GSMXOFFSET, GSMXOffset);
     diaSetInt(diaGSConfig, GSMCFG_GSMYOFFSET, GSMYOffset);
+    diaSetInt(diaGSConfig, GSMCFG_GSMHSCALE, GSMHScale);
+    diaSetInt(diaGSConfig, GSMCFG_GSMVSCALE, GSMVScale);
     diaSetInt(diaGSConfig, GSMCFG_GSMFIELDFIX, GSMFIELDFix);
 }
 

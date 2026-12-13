@@ -123,7 +123,9 @@ static int eecoreInit(int argc, char **argv)
             config->GsmConfig.dy_offset,
             config->GsmConfig.k576P_fix,
             config->GsmConfig.kGsDxDyOffsetSupported,
-            config->GsmConfig.FIELD_fix);
+            config->GsmConfig.FIELD_fix,
+            config->GsmConfig.h_scale,
+            config->GsmConfig.v_scale);
         EnableGSM();
     }
 #if defined(RETROACHIEVEMENTS) && RA_EXPERIMENTAL_CARD_DMA

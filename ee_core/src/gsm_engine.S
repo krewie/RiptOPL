@@ -744,12 +744,12 @@ have_DISPLAY_write_1:
     dsrl32  $t1, $a1, 0
     andi    $t1, $t1, 0x0FFF
     addi    $t1, $t1, 1                             # t1 = Source_Width = Source_DW + 1
-    divu    $t1, $t0                                # LO = Source_Pixels_Width = Source_Width / Source_Width_Scale
+    divu    $zero, $t1, $t0                         # LO = Source_Pixels_Width = Source_Width / Source_Width_Scale
     dsrl32  $t0, $v1, 0
     andi    $t5, $t0, 0x0FFF
     mflo    $t4                                     # t4 = LO = Source_Pixels_Width
     addi    $t6, $t5, 1                             # t6 = Target_Width = Target_DW + 1
-    divu    $t6, $t4                                # LO = Target_Width_Scale = Target_Width / Source_Pixels_Width
+    divu    $zero, $t6, $t4                         # LO = Target_Width_Scale = Target_Width / Source_Pixels_Width
     mflo    $t0                                     # t0 = LO = Target_Width_Scale
 
     lbu     $t1, H_scale($s2)
@@ -830,12 +830,12 @@ have_DISPLAY_write_7:
     dsrl32  $t1, $a1, 12
     andi    $t1, $t1, 0x07FF
     addi    $t1, $t1, 1                             # Source_Height = Source_DH + 1
-    divu    $t1, $t0                                # LO = Source_Pixels_Height = Source_Height / Source_Height_Scale
+    divu    $zero, $t1, $t0                         # LO = Source_Pixels_Height = Source_Height / Source_Height_Scale
     dsrl32  $t0, $v1, 12
     andi    $t5, $t0, 0x07FF
     mflo    $t4                                     # t4 = LO = Source_Pixels_Height
     addi    $t6, $t5, 1                             # t6 = Target_Height = Target_DH + 1
-    divu    $t6, $t4                                # LO = Target_Height_Scale = Target_Height / Source_Pixels_Height
+    divu    $zero, $t6, $t4                         # LO = Target_Height_Scale = Target_Height / Source_Pixels_Height
 
     mflo    $t0                                     # t0 = LO = Target_Height_Scale
 

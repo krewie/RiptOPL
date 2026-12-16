@@ -7,7 +7,7 @@ legacy Makefile/EE-core/IOP flags. Edition-specific RA and assets stay in build_
 CONFIGURATIONS = (
     "standard", "pademu0", "ds5", "extras", "extras_ds5", "dtl", "diag", "debugupdater",
     "debug", "debug_uart", "ingame_debug", "iopcore_debug", "eesio_debug",
-    "ingame_debug_uart", "iopcore_debug_uart", "ingamediag",
+    "ingame_debug_uart", "iopcore_debug_uart", "ingamediag", "gsmprofile",
 )
 
 
@@ -38,7 +38,7 @@ def apply_configuration(config, configuration):
         main["embed_irx"] = [v for v in main["embed_irx"] if v not in ("usb_pademu", "bt_pademu", "net_pademu", "ds34usb", "ds34bt")]
     if configuration in ("ds5", "extras_ds5"):
         add(targets["ds34usb"], "defines", "DS5_ENABLE")
-    if configuration in ("extras", "extras_ds5", "ingamediag", "eesio_debug"):
+    if configuration in ("extras", "extras_ds5", "ingamediag", "eesio_debug", "gsmprofile"):
         # ee_core's ram84 holds the in-game menu or IGS / the freeze report / the EE SIO debug output, not both
         # (IGS overflows it; the report would leave the stack about 4 KB; eesio_debug with LLVM 1 KB): these keep
         # the plain IGR combo and no In-Game Menu row.
@@ -88,6 +88,24 @@ def apply_configuration(config, configuration):
             "imports_lst": "modules/iopcore/freezediag/imports.lst",
         })
         add(main, "embed_irx", "freezediag")
+    if configuration == "gsmprofile":
+        # GSM "Profile only" (docs/GSM-PROFILE.md): a per-game GSM toggle that records what the game asks of the GS
+        # and changes nothing, saved on IGR exit to mc0:/RIPTGSM/ by gsmprof.irx. Built without the in-game menu
+        # (above), which leaves ee_core's ram84 more room than the standard build has, and refused with RA, whose
+        # editions have no room in ram84 to begin with.
+        if "RETROACHIEVEMENTS" in core.get("defines", []):
+            raise ValueError("gsmprofile is not supported with RetroAchievements")
+        for target in (main, core):
+            add(target, "defines", "GSM_PROFILE")
+        add(core, "sources", "ee_core/src/gsm_profile.c")
+        config["targets"].append({
+            "name": "gsmprof", "type": "iop",
+            "sources": ["modules/iopcore/gsmprof/gsmprof.c"],
+            "include_dirs": ["modules/iopcore/gsmprof", "ee_core/include"],
+            "headers": list(targets["resetspu"]["headers"]),
+            "imports_lst": "modules/iopcore/gsmprof/imports.lst",
+        })
+        add(main, "embed_irx", "gsmprof")
     if is_debug(configuration):
         main["embed_irx"] = ["mx4sio_bd_full_fork:mx4sio_bd" if v == "mx4sio_bd_mini_fork:mx4sio_bd" else v for v in main["embed_irx"]]
         uart = configuration.endswith("_uart")

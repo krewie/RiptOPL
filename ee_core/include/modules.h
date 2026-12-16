@@ -62,6 +62,12 @@ enum OPL_MODULE_ID {
     OPL_MODULE_ID_IGRMBOX,
 #endif
 
+#ifdef GSM_PROFILE
+    // GSM "Profile only" writer (gsmprof.irx, the gsmprofile configuration). Appended for the same reason as above;
+    // never in the same build as INGAMEDIAG.
+    OPL_MODULE_ID_GSMPROF,
+#endif
+
 #ifdef INGAMEDIAG
     // In-game freeze report writer (INGAMEDIAG flavour). Appended for the same reason as above.
     OPL_MODULE_ID_FREEZEDIAG,

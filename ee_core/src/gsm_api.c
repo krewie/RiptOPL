@@ -17,6 +17,9 @@
 
 #include "gsm_api.h"
 #include "dve_reg.h"
+#ifdef GSM_PROFILE
+#include "gsm_profile.h"
+#endif
 
 #define MAKE_J(func) (u32)((0x02 << 26) | (((u32)func) / 4)) // Jump (MIPS instruction)
 #define NOP          0x00000000                              // No Operation (MIPS instruction)
@@ -73,6 +76,7 @@ struct GSMFlags
     u8 track_only;
     u8 h_scale;
     u8 v_scale;
+    u8 profile; // gsm_defines.h PROFILE: "GSM: Profile only" (GSM_PROFILE builds; 0 in every other build)
 } __attribute__((packed));
 
 extern struct GSMDestSetGsCrt GSMDestSetGsCrt;
@@ -249,3 +253,57 @@ void DisableGSTracker(void)
     Remove_GSHandler();
     GSMFlags.track_only = 0;
 }
+
+#ifdef GSM_PROFILE
+/* "GSM: Profile only" (the gsmprofile configuration): the tracker above, plus the recorder in gsm_profile.S.
+   The game's GS writes and SetGsCrt calls pass through unchanged (TRACK_ONLY); PROFILE adds read trapping
+   with DXE, so CSR reads from interrupt handlers are seen too, and records each distinct value into the record
+   the launcher reserved (ee_core/include/gsm_profile.h). FIELD Flipping stays off: nothing is emulated. */
+extern gsm_profile_t *GSMProfBuf;
+
+void EnableGSProfiler(void *record)
+{
+    gsm_profile_t *p = (gsm_profile_t *)record;
+
+    if (p == NULL || p->magic != GSMP_MAGIC || p->version != GSMP_VERSION)
+        return; // no record from the launcher: run the game untouched
+    p->flags |= GSMP_F_RECORDING;
+    FlushCache(0); // the launcher's header and this flag to memory: from here on only the trap handler writes it
+    GSMProfBuf = p;
+    GSMFlags.FIELD_fix = 0;
+    GSMFlags.track_only = 1;
+    GSMFlags.profile = 1;
+    Install_Hook_SetGsCrt();
+    Install_GSHandler();
+}
+
+void DisableGSProfiler(void)
+{
+    if (!GSMFlags.profile)
+        return;
+    Remove_Hook_SetGsCrt();
+    Remove_GSHandler();
+    GSMFlags.profile = 0;
+    GSMFlags.track_only = 0;
+}
+
+/* From IGR's VBLANK_END handler (padhook.c), once a frame. The counts stay out of the record until it is saved
+   (GSMProfile_Write): the trap handler writes the record with Status.ERL set, which accesses the user segment
+   uncached, so C must not keep cached copies of the record's lines. cur_mode is read through the uncached mirror. */
+extern u32 GSMProfVblanks;
+u32 GSMProfFrames[GSMP_MODE_MAX];
+
+void GSMProfile_OnVblank(void)
+{
+    gsm_profile_t *p = GSMProfBuf;
+    unsigned int cur;
+
+    if (p == NULL)
+        return;
+    GSMProfVblanks++;
+    cur = ((volatile gsm_profile_t *)UNCACHED_SEG(p))->cur_mode;
+    if (cur > 0 && cur <= GSMP_MODE_MAX)
+        GSMProfFrames[cur - 1]++;
+}
+
+#endif

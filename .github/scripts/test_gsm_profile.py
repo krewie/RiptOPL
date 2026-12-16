@@ -1,0 +1,182 @@
+"""GSM "Profile only" (the gsmprofile configuration): the record layout and its PC decoder.
+
+ee_core/include/gsm_profile.h defines the 1 KB record that ee_core/src/gsm_profile.S fills and gsmprof.irx saves.
+tools/gsm_profile.py reads it on a PC. This checks that the two agree, decodes a synthetic Silent Hill 2 record
+(register values from the SH2 480p investigation) and checks the wiring that keeps the feature out of every other
+build.
+"""
+from pathlib import Path
+import contextlib
+import io
+import re
+import struct
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import gsm_profile as gp  # noqa: E402
+import build_edition as editions  # noqa: E402
+
+FAILURES = []
+
+
+def check(cond, what):
+    if not cond:
+        FAILURES.append(what)
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+header = read("ee_core/include/gsm_profile.h")
+D = {m.group(1): int(m.group(2), 0) for m in re.finditer(r"#define (GSMP_\w+)\s+(0x[0-9A-Fa-f]+|\d+)\b", header)}
+
+# -- layout: the C header and the Python decoder --
+check(D["GSMP_MAGIC"] == gp.MAGIC and D["GSMP_VERSION"] == gp.VERSION and D["GSMP_BYTES"] == gp.BYTES, "magic, version, size")
+for name, value in (("CRT", gp.CRT), ("MODE", gp.MODE), ("SITE", gp.SITE), ("VALUE", gp.VALUE), ("CSR", gp.CSR)):
+    check(D["GSMP_" + name] == value, "table offset " + name)
+for name, value in (("CRT", gp.CRT_MAX), ("MODE", gp.MODE_MAX), ("SITE", gp.SITE_MAX), ("VALUE", gp.VALUE_MAX),
+                    ("CSR", gp.CSR_MAX)):
+    check(D["GSMP_%s_MAX" % name] == value, "table size " + name)
+for name, st in (("CRT", gp.CRT_ENTRY), ("MODE", gp.MODE_ENTRY), ("SITE", gp.SITE_ENTRY), ("VALUE", gp.VALUE_ENTRY),
+                 ("CSR", gp.CSR_ENTRY)):
+    check(D["GSMP_%s_SIZE" % name] == st.size, "entry size " + name)
+check(gp.HEADER.size == D["GSMP_CRT"], "the header ends where the SetGsCrt table starts")
+check(D["GSMP_CSR"] + gp.CSR_MAX * gp.CSR_ENTRY.size == gp.BYTES, "the CSR table ends the record")
+check(D["GSMP_MODE"] % 16 == 0 and D["GSMP_VALUE"] % 16 == 0 and D["GSMP_MODE_SIZE"] % 8 == 0,
+      "64-bit fields are 8-byte aligned for ld/sd in gsm_profile.S")
+
+
+class Rec:
+    """Build a record from the C header's offsets only, independently of the decoder's structs."""
+
+    def __init__(self, game="SLPM_650.98"):
+        self.b = bytearray(gp.BYTES)
+        self.put("<I", "GSMP_H_MAGIC", gp.MAGIC)
+        self.put("<H", "GSMP_H_VERSION", gp.VERSION)
+        self.put("<H", "GSMP_H_BYTES", gp.BYTES)
+        self.b[D["GSMP_H_GAME_ID"]:D["GSMP_H_GAME_ID"] + len(game)] = game.encode()
+        self.b[D["GSMP_H_RIPTOPL"]:D["GSMP_H_RIPTOPL"] + 7] = b"profile"
+        self.b[D["GSMP_H_ROMVER"]:D["GSMP_H_ROMVER"] + 14] = b"0220JC20060210"
+        self.put("<I", "GSMP_H_GS_CSR", 0x551B0000)
+        self.put("<B", "GSMP_H_FLAGS", 0x07)
+
+    def put(self, fmt, where, value, base=0):
+        struct.pack_into(fmt, self.b, (D[where] if isinstance(where, str) else where) + base, value)
+
+    def crt(self, i, interlace, mode, ffmd, count, first_vb):
+        at = D["GSMP_CRT"] + i * D["GSMP_CRT_SIZE"]
+        for f, v in (("GSMP_C_INT", interlace), ("GSMP_C_MODE", mode), ("GSMP_C_FFMD", ffmd), ("GSMP_C_COUNT", count)):
+            self.put("<H", D[f], v, at)
+        self.put("<I", D["GSMP_C_FIRST_VB"], first_vb, at)
+
+    def mode(self, i, pmode, smode2, d2, writes, frames, first_vb, pc):
+        at = D["GSMP_MODE"] + i * D["GSMP_MODE_SIZE"]
+        self.put("<Q", D["GSMP_M_DISPLAY2"], d2, at)
+        self.put("<H", D["GSMP_M_PMODE"], pmode, at)
+        self.put("<B", D["GSMP_M_SMODE2"], smode2, at)
+        for f, v in (("GSMP_M_WRITES", writes), ("GSMP_M_FRAMES", frames), ("GSMP_M_FIRST_VB", first_vb), ("GSMP_M_PC", pc)):
+            self.put("<I", D[f], v, at)
+
+    def csr(self, i, pc, width, ctx, count):
+        at = D["GSMP_CSR"] + i * D["GSMP_CSR_SIZE"]
+        self.put("<I", D["GSMP_R_PC"], pc, at)
+        self.put("<B", D["GSMP_R_WIDTH"], width, at)
+        self.put("<B", D["GSMP_R_CTX"], ctx, at)
+        self.put("<I", D["GSMP_R_COUNT"], count, at)
+
+    def site(self, i, pc, reg, ctx, count):
+        at = D["GSMP_SITE"] + i * D["GSMP_SITE_SIZE"]
+        self.put("<I", D["GSMP_S_PC"], pc, at)
+        self.put("<B", D["GSMP_S_REG"], reg, at)
+        self.put("<B", D["GSMP_S_CTX"], ctx, at)
+        self.put("<I", D["GSMP_S_COUNT"], count, at)
+
+
+# -- Silent Hill 2: NTSC interlaced FIELD, DISPLAY2 0x0037F9FF0203228C, CSR read by the VBlank handler --
+SH2_GAME = 0x0037F9FF0203228C
+SH2_BOOT = 0x001FF9FF0203228C
+run1 = Rec()
+run1.put("<I", "GSMP_H_VBLANKS", 36000)
+run1.crt(0, 1, 0x02, 0, 3, 10)
+run1.mode(0, 0x66, 0x1, SH2_GAME, 1188, 34000, 400, 0x00123450)
+run1.mode(1, 0x66, 0x3, SH2_BOOT, 12, 1600, 20, 0x00123450)
+run1.mode(2, 0x66, 0x1, SH2_BOOT, 1, 2, 398, 0x00123450)  # a transition: two frames
+run1.csr(0, 0x002AC6AC, 6, gp.CTX_IRQ, 30000)
+run1.csr(1, 0x001FB294, 6, gp.CTX_USER, 900)
+run1.site(0, 0x00123450, 10, gp.CTX_USER, 1201)
+run2 = Rec()
+run2.put("<I", "GSMP_H_VBLANKS", 6000)
+run2.crt(0, 1, 0x02, 0, 1, 10)
+run2.mode(0, 0x66, 0x1, SH2_GAME, 200, 5900, 30, 0x00123450)
+run2.csr(0, 0x002AC654, 6, gp.CTX_IRQ, 2810)
+
+with tempfile.TemporaryDirectory() as tmp:
+    for n, r in ((1, run1), (2, run2)):
+        (Path(tmp) / ("SLPM_650.98_%d.BIN" % n)).write_bytes(bytes(r.b))
+    games = gp.load([tmp])
+    check(list(games) == ["SLPM_650.98"], "a game's runs merge into one profile")
+    prof = games["SLPM_650.98"]
+    check(len(prof.files) == 2 and prof.vblanks == 42000, "frames add up over runs")
+    modes = prof.ranked_modes()
+    check(modes[0]["display2"] == SH2_GAME and modes[0]["frames"] == 39900, "the gameplay mode leads, frames merged")
+    check(modes[0]["geo"]["DX"] == 652 and modes[0]["geo"]["DY"] == 50 and modes[0]["geo"]["MAGH"] == 4 and
+          modes[0]["geo"]["DH"] == 895 and modes[0]["geo"]["width"] == 512, "DISPLAY2 decoded as in the SH2 findings")
+    check(len(prof.main_modes()) == 2, "boot mode counted, the two-frame transition left out")
+    sug, warn = prof.suggestions()
+    keys = {k: (v, why) for k, v, why in sug}
+    check(keys.get("$GSMFIELDFix", (None,))[0] == 1 and "interrupt" in keys["$GSMFIELDFix"][1],
+          "CSR read from an interrupt handler -> FIELD Flipping with the DXE build")
+    check(keys.get("$EnableGSM", (None,))[0] == 1 and "FIELD" in keys["$EnableGSM"][1], "native mode named")
+    check(any("DH 447" in w for w in warn), "the SH2/SH3 DH 447 fix is pointed at")
+    check(any("2 modes" in w for w in warn), "several modes on screen are warned about")
+    report = prof.report()
+    check("002AC6AC" in report and "interrupt" in report, "the report lists the CSR read place and its context")
+    check("GS rev 0x1B id 0x55" in report and "0220JC20060210" in report, "console identification in the report")
+    out = Path(tmp) / "compat.csv"
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = gp.main([tmp, "--csv", str(out)])
+    check(rc == 0 and "SLPM_650.98" in out.read_text(), "CSV line per game")
+    bad = Path(tmp) / "bad.BIN"
+    bad.write_bytes(b"\0" * gp.BYTES)
+    try:
+        gp.load([str(bad)])
+        check(False, "a file that is no record is refused")
+    except ValueError:
+        pass
+
+# -- a progressive game with no CSR reads: no FIELD Flipping --
+prog = Rec("SLUS_200.00")
+prog.put("<I", "GSMP_H_VBLANKS", 600)
+prog.crt(0, 0, 0x50, 1, 1, 0)
+prog.mode(0, 0x66, 0x0, 0x001DF9FF0182300C, 50, 600, 0, 0x00100000)
+p2 = gp.Profile()
+p2.add("x.BIN", bytes(prog.b))
+check(("$GSMFIELDFix", 1) not in [(k, v) for k, v, _ in p2.suggestions()[0]], "no CSR reads, progressive: no FIELD fix")
+
+# -- wiring: only the gsmprofile configuration builds any of it --
+std = {t["name"]: t for t in editions.definition("riptopl")["targets"]}
+prof_cfg = {t["name"]: t for t in editions.definition("riptopl", "gsmprofile")["targets"]}
+check("GSM_PROFILE" not in std["eecore"].get("defines", []) and "gsmprof" not in std, "standard build untouched")
+check("GSM_PROFILE" in prof_cfg["eecore"]["defines"] and "GSM_PROFILE" in prof_cfg["riptopl"]["defines"], "both sides defined")
+check("ee_core/src/gsm_profile.c" in prof_cfg["eecore"]["sources"] and "gsmprof" in prof_cfg["riptopl"]["embed_irx"],
+      "writer sources and module embedded")
+check("IGR_MENU" not in prof_cfg["eecore"].get("defines", []), "the in-game menu is left out for ram84 room")
+engine = read("ee_core/src/gsm_engine.S")
+check(re.search(r"#ifdef GSM_PROFILE\n#include \"gsm_profile.S\"\n#endif", engine) is not None, "recorder only in GSM_PROFILE")
+for label in ("jal     profile_write", "jal     profile_csr", "jal     profile_setgscrt"):
+    i = engine.find(label)
+    check(i > 0 and engine.rfind("#ifdef GSM_PROFILE", 0, i) > engine.rfind("#endif", 0, i), label + " is guarded")
+mods = read("ee_core/include/modules.h")
+check(re.search(r"#ifdef GSM_PROFILE\n(?:\s*//[^\n]*\n)*\s*OPL_MODULE_ID_GSMPROF,\n#endif", mods) is not None, "module ID guarded")
+irx = read("modules/iopcore/gsmprof/gsmprof.c")
+check("mc0:/RIPTGSM/" in irx and "O_WRONLY | O_CREAT | O_TRUNC" in irx, "writer path and flags")
+check(len("mc0:/RIPTGSM/") + 15 + len("_9.BIN") - len("mc0:/") <= 31 + len("RIPTGSM/"), "card names stay short")
+
+if FAILURES:
+    for f in FAILURES:
+        print("FAIL: " + f)
+    sys.exit(1)
+print("test_gsm_profile: all checks passed")

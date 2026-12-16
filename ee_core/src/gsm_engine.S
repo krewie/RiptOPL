@@ -15,6 +15,9 @@
 #include "as_reg_compat.h"
 
 #include "gsm_defines.h"
+#ifdef GSM_PROFILE
+#include "gsm_profile.h"
+#endif
 
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -62,7 +65,7 @@ GSMSourceGSRegs:    .space 88
 GSMDestGSRegs:      .space 88
 
 .globl GSMFlags
-GSMFlags: .space 22 # the last byte: TRACK_ONLY (RetroAchievements cards, the in-game menu)
+GSMFlags: .space 24 # TRACK_ONLY (RetroAchievements cards, the in-game menu) at 19, PROFILE (gsmprofile) at 22
 
 .p2align 4                                          # align 16 bytes (IMPORTANT!!!)
 
@@ -159,6 +162,13 @@ Hook_SetGsCrt:
     lbu     $v1, TRACK_ONLY($t0)
     beqz    $v1, Apply_GSM_SetGsCrt
     sync.l                                          # preserve the original call's ordering
+#ifdef GSM_PROFILE
+    lbu     $v1, PROFILE($t0)                       # Profile only: record the call, then pass it on unchanged
+    beqz    $v1, Call_SetGsCrt
+    nop
+    jal     profile_setgscrt
+    nop
+#endif
     b       Call_SetGsCrt
     nop
 
@@ -418,6 +428,19 @@ have_some_read:                                     # Opcode is a read, so we mu
     jal     get_access_info
     nop
 
+#ifdef GSM_PROFILE
+    lbu     $v1, PROFILE($s2)                       # Profile only: note CSR reads, return every value unchanged
+    beqz    $v1, profile_read_off
+    addi    $v1, $v0, -GS_CSR
+    bnez    $v1, not_wanted_reg_read
+    nop
+    jal     profile_csr
+    nop
+    b       not_wanted_reg_read
+    nop
+profile_read_off:
+#endif
+
     addi    $v1, $v0, -GS_CSR
     beqz    $v1, have_CSR_read                      # in case of  src == GS_reg_CSR
     nop
@@ -488,6 +511,15 @@ have_some_write:                                    # Opcode is a write, so we m
     jal     get_access_info
     nop
     ld      $a1, 0($a1)                             # a1 = value in rt
+
+#ifdef GSM_PROFILE
+    lbu     $v1, PROFILE($s2)                       # Profile only: record it, then the TRACK_ONLY path below
+    beqz    $v1, profile_write_off                  # writes it unchanged
+    nop
+    jal     profile_write
+    nop
+profile_write_off:
+#endif
 
     /* RetroAchievements can reuse this handler as a passive recorder. In
        TRACK_ONLY mode record the display values RA and the in-game menu need
@@ -1267,6 +1299,10 @@ end_GSHandler:
 
 #include "gsm_engine_adv.S"
 
+#ifdef GSM_PROFILE
+#include "gsm_profile.S"
+#endif
+
 
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -1285,6 +1321,18 @@ Enable_GSBreakpoint:
     lbu     $t1, FIELD_fix($t1)                     # (delay slot) t1 = FIELD_fix (kept for the BPC choice below)
     li      $a1, 0x1FFFFF0F                         # RA: exclude CSR/IMR status page
  gs_trap_address_ready:
+#ifdef GSM_PROFILE
+    # Profile only (TRACK_ONLY too): trap reads as well, CSR page included, and with DXE so the reads of
+    # interrupt handlers are seen, as FIELD Flipping does.
+    la      $t2, GSMFlags
+    lbu     $t2, PROFILE($t2)
+    beqz    $t2, gs_profile_bpc_ready
+    nop
+    li      $a1, TRAP_MASK
+    move    $t0, $zero                              # the normal BPC choice below ...
+    addiu   $t1, $zero, 4                           # ... with DXE (FIELD_fix's enable bit)
+ gs_profile_bpc_ready:
+#endif
 
                                                     # Trapping range is extended to match all kernel access segments
 

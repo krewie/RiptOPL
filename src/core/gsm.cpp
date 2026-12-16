@@ -20,6 +20,9 @@
 #include "../ee_core/include/coreconfig.h"
 
 #include "include/pggsm.h"
+#ifdef GSM_PROFILE
+#include "../ee_core/include/gsm_profile.h"
+#endif
 #include "include/guigame.h" // SETTINGS_* -- $GSMSource values shared with the GS settings page
 
 static int gEnableGSM;   // Enables GSM - 0 for Off, 1 for On
@@ -29,6 +32,9 @@ static int gGSMYOffset;  // 0 - Off, Any other positive or negative value - Rela
 static int gGSMHScale;
 static int gGSMVScale;
 static int gGSMFIELDFix; // Enables/disables the FIELD flipping emulation option. 0 for Off, 1 for On.
+#ifdef GSM_PROFILE
+static int gGSMProfile; // "Profile only" (gsmprofile configuration): $GSMProfile of the game's own config
+#endif
 
 void InitGSMConfig(config_set_t *configSet)
 {
@@ -43,6 +49,10 @@ void InitGSMConfig(config_set_t *configSet)
     gGSMHScale = 0;
     gGSMVScale = 0;
     gGSMFIELDFix = 0;
+#ifdef GSM_PROFILE
+    gGSMProfile = 0;
+    configGetInt(configSet, CONFIG_ITEM_GSMPROFILE, &gGSMProfile); // per game only, whatever $GSMSource says
+#endif
 
     if (configGetInt(configSet, CONFIG_ITEM_GSMSOURCE, &gGSMSource)) {
         if (gGSMSource == SETTINGS_PERGAME_MIXED) {
@@ -103,6 +113,40 @@ int GetGSMEnabled(void)
 {
     return gEnableGSM;
 }
+
+#ifdef GSM_PROFILE
+int GetGSMProfile(void)
+{
+    return gGSMProfile;
+}
+
+void GSMProfileHeader(void *at, const char *startup, unsigned int compat)
+{
+    gsm_profile_t *p = (gsm_profile_t *)at;
+    int fd;
+
+    memset(p, 0, sizeof(*p));
+    p->magic = GSMP_MAGIC;
+    p->version = GSMP_VERSION;
+    p->bytes = GSMP_BYTES;
+    snprintf(p->game_id, sizeof(p->game_id), "%s", startup);
+    snprintf(p->riptopl, sizeof(p->riptopl), "%s", OPL_VERSION);
+    if ((fd = open("rom0:ROMVER", O_RDONLY)) >= 0) {
+        read(fd, p->romver, 14); // VVVVRTYYYYMMDD
+        close(fd);
+    }
+    p->gs_csr = (u32) * (volatile u64 *)0x12001000; // REV (bits 16-23) and ID (24-31) name the GS
+    p->compat = compat;
+    // The game's GSM settings as stored: profiling does not apply them, the PC script shows them beside the result.
+    p->gsm_enabled = (u8)gEnableGSM;
+    p->gsm_vmode = (u8)gGSMVMode;
+    p->gsm_hscale = (u8)gGSMHScale;
+    p->gsm_vscale = (u8)gGSMVScale;
+    p->gsm_xoff = (s16)gGSMXOffset;
+    p->gsm_yoff = (s16)gGSMYOffset;
+    p->gsm_fieldfix = (u8)gGSMFIELDFix;
+}
+#endif
 
 void PrepareGSM(char *cmdline, struct GsmConfig_t *config)
 {

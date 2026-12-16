@@ -37,6 +37,9 @@
 #include "../ee_core/include/coreconfig.h"
 #include <osd_config.h>
 #include "include/pggsm.h"
+#ifdef GSM_PROFILE
+#include "../ee_core/include/gsm_profile.h"
+#endif
 #include "include/sema_lock.h"
 #include "include/cheatman.h"
 #include "include/xparam.h"
@@ -897,6 +900,11 @@ static unsigned int sendIrxKernelRAM(const char *startup, const char *mode_str, 
     irxptr_tab[modcount].info = size_freezediag_irx | SET_OPL_MOD_ID(OPL_MODULE_ID_FREEZEDIAG);
     irxptr_tab[modcount++].ptr = (void *)&freezediag_irx;
 #endif
+#ifdef GSM_PROFILE
+    // GSM "Profile only" record writer, loaded by IGR on exit (gsmprofile configuration, ee_core gsm_profile.c).
+    irxptr_tab[modcount].info = size_gsmprof_irx | SET_OPL_MOD_ID(OPL_MODULE_ID_GSMPROF);
+    irxptr_tab[modcount++].ptr = (void *)&gsmprof_irx;
+#endif
 
 #ifdef PADEMU
 #define PADEMU_ARG || gEnablePadEmu
@@ -1549,6 +1557,24 @@ void sysLaunchLoaderElf(const char *filename, const char *mode_str, int size_cdv
     LOG("SYSTEM LaunchLoaderElf loading modules\n");
     ModuleStorageSize = (sendIrxKernelRAM(filename, mode_str, modules, ModuleStorage, size_cdvdman_irx, cdvdman_irx, size_mcemu_irx, mcemu_irx) + 0x3F) & ~0x3F;
 
+#ifdef GSM_PROFILE
+    /* "GSM: Profile only" (gsmprofile configuration): the 1 KB record ee_core's recorder fills, right after the
+       modules (64-byte aligned, like RA's work area) so the kernel's erase leaves it alone. It is saved on IGR exit,
+       so Mode 6 (Disable IGR) gets none, and neither does a physical disc, which runs without GSM. */
+    void *gsmProfile = NULL;
+    if (GetGSMProfile() && !discMode && !(compatflags & COMPAT_MODE_6)) {
+        u8 *at = (u8 *)ModuleStorage + ModuleStorageSize;
+        u32 top = ModuleStorage == (void *)OPL_MOD_STORAGE ? 0xD0000 : ((u32)ModuleStorage < 0x00100000u ? 0x00100000u : 0x02000000u);
+        if ((u32)at + GSMP_BYTES <= top) {
+            GSMProfileHeader(at, filename, compatflags);
+            gsmProfile = at;
+            ModuleStorageSize += GSMP_BYTES;
+            LOG("GSM profile record: %u bytes at %p\n", (unsigned int)GSMP_BYTES, at);
+        } else
+            LOG("GSM profile record: no room at %p\n", at);
+    }
+#endif
+
 #ifdef RETROACHIEVEMENTS
     /* ee_core's RetroAchievements buffers live at the end of module storage,
        not in its .bss -- see EECoreConfig_t.raWorkArea. ModuleStorageSize is
@@ -1773,6 +1799,12 @@ void sysLaunchLoaderElf(const char *filename, const char *mode_str, int size_cdv
 #endif
 
     config->_CompatMask = compatflags;
+#ifdef GSM_PROFILE
+    // Profiling replaces GSM for this launch: the game runs at its own mode, GSM only records.
+    config->gsmProfile = gsmProfile;
+    if (gsmProfile != NULL)
+        config->EnableGSMOp = 0;
+#endif
 #ifdef IGR_MENU
     if (compatflags & COMPAT_MODE_6) // Mode 6 (Disable IGR) turns the in-game menu off too, whatever its setting
         config->IgrMenu = 0;

@@ -61,6 +61,11 @@ typedef struct predef_vmode_struct
 
 void InitGSMConfig(config_set_t *configSet);
 int GetGSMEnabled(void);
+#ifdef GSM_PROFILE
+int GetGSMProfile(void);
+// Fills the GSM profile record's header (ee_core/include/gsm_profile.h) at `at` for this launch.
+void GSMProfileHeader(void *at, const char *startup, unsigned int compat);
+#endif
 void PrepareGSM(char *cmdline, struct GsmConfig_t *config);
 
 #endif

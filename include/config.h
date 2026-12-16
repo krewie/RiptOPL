@@ -79,6 +79,7 @@ enum CONFIG_INDEX {
 #define CONFIG_ITEM_GSMHSCALE           "$GSMHScale"
 #define CONFIG_ITEM_GSMVSCALE           "$GSMVScale"
 #define CONFIG_ITEM_GSMFIELDFIX         "$GSMFIELDFix"
+#define CONFIG_ITEM_GSMPROFILE          "$GSMProfile" // gsmprofile configuration: "Profile only", per game
 
 // Per-Game CHEAT keys. -Bat-
 #define CONFIG_ITEM_CHEATSSOURCE "$CheatsSource"

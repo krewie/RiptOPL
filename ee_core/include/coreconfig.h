@@ -180,6 +180,12 @@ struct EECoreConfig_t
 #endif
     /* Packed per-ELF .pnach place=0/2 patch blob copied into ModuleStorage (#454), or NULL. */
     const void *pnachBlob;
+#ifdef GSM_PROFILE
+    /* "GSM: Profile only" (the gsmprofile configuration, ee_core/include/gsm_profile.h): the record the launcher
+       reserved at the end of module storage, with its header filled in, or NULL (profiling off for this game).
+       With it, EnableGSMOp is 0 and ee_core runs GSM's recorder instead. APPENDED, like the above. */
+    void *gsmProfile;
+#endif
 };
 
 #define EECORE_IGR_STACK_BYTES (4 * 1024)

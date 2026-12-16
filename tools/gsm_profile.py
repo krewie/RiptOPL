@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Decode GSM "Profile only" records and suggest GSM settings (the gsmprofile configuration).
+
+A game launched with "Profile only" on runs at its own video mode; GSM records what it asks of the GS
+(ee_core/src/gsm_profile.S) and IGR exit saves the 1 KB record to mc0:/RIPTGSM/<game ID>_<n>.BIN. Copy that
+folder to a PC and run:
+
+    python3 tools/gsm_profile.py RIPTGSM/              # a report per game, every run of a game merged
+    python3 tools/gsm_profile.py RIPTGSM/ --csv compat.csv
+    python3 tools/gsm_profile.py SLPM_650.98_1.BIN --runs   # each file on its own, not merged
+
+The layout is ee_core/include/gsm_profile.h (version 1); .github/scripts/test_gsm_profile.py checks that this
+file and that header agree. Standard library only.
+"""
+import argparse
+import csv
+import os
+import struct
+import sys
+
+MAGIC = 0x504D5347
+VERSION = 1
+BYTES = 1024
+
+CRT_MAX, MODE_MAX, SITE_MAX, VALUE_MAX, CSR_MAX = 4, 8, 16, 10, 6
+CRT, MODE, SITE, VALUE, CSR = 0x080, 0x0C0, 0x240, 0x300, 0x3A0
+
+HEADER = struct.Struct("<IHH16s24s16sIIBBBBhhB15xIIIIHBB12x")
+CRT_ENTRY = struct.Struct("<HHHHII")
+MODE_ENTRY = struct.Struct("<QQHBxIIIIIII")
+SITE_ENTRY = struct.Struct("<IBBHI")
+VALUE_ENTRY = struct.Struct("<QB3xI")
+CSR_ENTRY = struct.Struct("<IBBHII")
+
+OVF = {0x01: "SetGsCrt", 0x02: "display modes", 0x04: "write places", 0x08: "register values", 0x10: "CSR reads"}
+F_RECORDING, F_VBLANK, F_SAVED = 0x01, 0x02, 0x04
+CTX_IRQ, CTX_KERNEL, CTX_USER = 0x01, 0x02, 0x04
+
+REGS = ["PMODE", "SMODE1", "SMODE2", "SRFSH", "SYNCH1", "SYNCH2", "SYNCV", "DISPFB1",
+        "DISPLAY1", "DISPFB2", "DISPLAY2", "EXTBUF", "EXTDATA", "EXTWRITE", "BGCOLOR", "REG_F0",
+        "CSR", "IMR", "REG_1020", "REG_1030", "BUSDIR", "REG_1050", "REG_1060", "REG_1070",
+        "SIGLBLID", "REG_1090", "REG_10A0", "REG_10B0", "REG_10C0", "REG_10D0", "REG_10E0", "REG_10F0"]
+LOADS = ["lb (8, signed)", "lbu (8)", "lh (16, signed)", "lhu (16)", "lw (32)", "lwu (32)", "ld (64)", "lq (128)"]
+GS_MODES = {0x02: "NTSC", 0x03: "PAL", 0x1A: "VGA 640x480 60", 0x50: "480p", 0x51: "1080i", 0x52: "720p",
+            0x53: "576p", 0x54: "1080p"}
+PSM = {0x00: "PSMCT32", 0x01: "PSMCT24", 0x02: "PSMCT16", 0x0A: "PSMCT16S"}
+# $GSMVMode rows (src/ui/guigame.cpp gsmvmodeNames) the suggestions use
+VMODE_480P = 8
+
+
+def ctx_text(ctx):
+    names = [n for bit, n in ((CTX_IRQ, "interrupt"), (CTX_KERNEL, "kernel"), (CTX_USER, "game")) if ctx & bit]
+    return "+".join(names) or "?"
+
+
+def cstr(raw):
+    return raw.split(b"\0", 1)[0].decode("ascii", "replace")
+
+
+def display(value):
+    dx, dy = value & 0xFFF, (value >> 12) & 0x7FF
+    magh, magv = (value >> 23) & 0xF, (value >> 27) & 0x3
+    dw, dh = (value >> 32) & 0xFFF, (value >> 44) & 0x7FF
+    return {"DX": dx, "DY": dy, "MAGH": magh, "MAGV": magv, "DW": dw, "DH": dh,
+            "width": (dw + 1) // (magh + 1), "lines": (dh + 1) // (magv + 1)}
+
+
+def dispfb(value):
+    return "FBW %d (%d px) PSM %s DBX %d DBY %d" % ((value >> 9) & 0x3F, ((value >> 9) & 0x3F) * 64,
+                                                   PSM.get((value >> 15) & 0x1F, hex((value >> 15) & 0x1F)),
+                                                   (value >> 32) & 0x7FF, (value >> 43) & 0x7FF)
+
+
+class Profile:
+    """One game: a single record, or several runs merged (distinct values joined, counts added)."""
+
+    def __init__(self):
+        self.files, self.game, self.header = [], "", {}
+        self.vblanks = self.gs_writes = self.csr_reads = self.other = 0
+        self.overflow = self.flags = 0
+        self.crt, self.modes, self.sites, self.values, self.csr = {}, {}, {}, {}, {}
+
+    def add(self, path, data):
+        if len(data) < BYTES:
+            raise ValueError("%s: %d bytes, a record is %d" % (path, len(data), BYTES))
+        h = HEADER.unpack_from(data, 0)
+        (magic, version, size, game, riptopl, romver, gs_csr, compat, en, vmode, hs, vs, xo, yo, ff,
+         vblanks, gs_writes, csr_reads, other, overflow, cur_mode, flags) = h
+        if magic != MAGIC:
+            raise ValueError("%s: not a GSM profile record" % path)
+        if version != VERSION or size != BYTES:
+            raise ValueError("%s: record version %d, this script reads version %d" % (path, version, VERSION))
+        self.files.append(path)
+        self.game = self.game or cstr(game)
+        self.header = {"riptopl": cstr(riptopl), "romver": cstr(romver), "gs_rev": (gs_csr >> 16) & 0xFF,
+                       "gs_id": (gs_csr >> 24) & 0xFF, "compat": compat,
+                       "gsm": {"enabled": en, "vmode": vmode, "hscale": hs, "vscale": vs, "xoff": xo, "yoff": yo,
+                               "fieldfix": ff}}
+        base_vb = self.vblanks  # runs are laid end to end, so first-seen times keep their order
+        self.vblanks += vblanks
+        self.gs_writes += gs_writes
+        self.csr_reads += csr_reads
+        self.other += other
+        self.overflow |= overflow
+        self.flags |= flags
+        for i in range(CRT_MAX):
+            interlace, mode, ffmd, count, first, first_vb = CRT_ENTRY.unpack_from(data, CRT + 16 * i)
+            if count:
+                e = self.crt.setdefault((interlace, mode, ffmd), {"count": 0, "first_vb": base_vb + first_vb})
+                e["count"] += count
+        for i in range(MODE_MAX):
+            d1, d2, pmode, smode2, writes, frames, first, last, first_vb, pc, _ = MODE_ENTRY.unpack_from(data, MODE + 48 * i)
+            if writes:
+                e = self.modes.setdefault((pmode, smode2, d1, d2), {"writes": 0, "frames": 0, "first_vb": base_vb + first_vb,
+                                                                     "pc": pc})
+                e["writes"] += writes
+                e["frames"] += frames
+        for i in range(SITE_MAX):
+            pc, reg, ctx, _, count = SITE_ENTRY.unpack_from(data, SITE + 12 * i)
+            if pc:
+                e = self.sites.setdefault((pc, reg), {"count": 0, "ctx": 0})
+                e["count"] += count
+                e["ctx"] |= ctx
+        for i in range(VALUE_MAX):
+            value, reg, count = VALUE_ENTRY.unpack_from(data, VALUE + 16 * i)
+            if count:
+                self.values[(reg, value)] = self.values.get((reg, value), 0) + count
+        for i in range(CSR_MAX):
+            pc, width, ctx, _, count, first_vb = CSR_ENTRY.unpack_from(data, CSR + 16 * i)
+            if pc:
+                e = self.csr.setdefault((pc, width), {"count": 0, "ctx": 0, "first_vb": base_vb + first_vb})
+                e["count"] += count
+                e["ctx"] |= ctx
+
+    # -- reading it --
+    def ntsc(self):
+        return not any(mode == 0x03 for _, mode, _ in self.crt)
+
+    def seconds(self, vblanks):
+        return vblanks / (59.94 if self.ntsc() else 50.0)
+
+    def ranked_modes(self):
+        """Modes by frames shown, most first; each with its decoded geometry."""
+        out = []
+        for (pmode, smode2, d1, d2), e in self.modes.items():
+            circuit = 2 if pmode & 2 else 1  # DISPLAY2 is what reaches the TV when circuit 2 is on
+            geo = display(d2 if circuit == 2 else d1)
+            interlaced, frame = bool(smode2 & 1), bool(smode2 & 2)
+            # (DH+1)/(MAGV+1) as the game wrote it. Not normalised: games differ in how they count interlaced lines
+            # (SH2 writes DH 895 for its 448-line picture, the BIOS modes DH 447), and GSM adapts both.
+            out.append(dict(e, pmode=pmode, smode2=smode2, display1=d1, display2=d2, circuit=circuit, geo=geo,
+                            interlaced=interlaced, frame=frame, height=geo["lines"]))
+        out.sort(key=lambda m: (-m["frames"], -m["writes"]))
+        return out
+
+    def main_modes(self):
+        """The modes that were really on screen: at least half a second and 1% of the frames. The rest are the
+        in-between states a game passes through while it writes the registers one at a time."""
+        modes = self.ranked_modes()
+        total = sum(m["frames"] for m in modes)
+        if not total:
+            return modes[:1]
+        return [m for m in modes if m["frames"] >= max(30, total // 100)] or modes[:1]
+
+    def suggestions(self):
+        """(setting, value, reason) and warnings, from the rules in docs/GSM-PROFILE.md."""
+        sug, warn = [], []
+        modes = self.main_modes()
+        main = modes[0] if modes else None
+        game_csr = {k: v for k, v in self.csr.items() if v["ctx"] & (CTX_IRQ | CTX_USER)}
+        byte_reads = [k for k in self.csr if k[1] in (0, 1)]
+        interlaced = main["interlaced"] if main else any(i for i, _, _ in self.crt)
+
+        if main:
+            sug.append(("$EnableGSM", 1, "native %s %s, %d wide, DH+1 %d" % ("NTSC" if self.ntsc() else "PAL",
+                                                                  ("interlaced FRAME" if main["frame"] else "interlaced FIELD")
+                                                                  if main["interlaced"] else "progressive",
+                                                                  main["geo"]["width"], main["height"])))
+            sug.append(("$GSMVMode", VMODE_480P, "480p, the usual target for an NTSC game" if self.ntsc() else
+                        "480p; a PAL game may prefer 576p (row 9)"))
+            if main["height"] in (448, 896) and main["interlaced"]:
+                warn.append("448 lines in a 480-line target: the SH2/SH3 DH 447 fix centres it (V scale or Y offset)")
+        if interlaced and game_csr:
+            irq = any(v["ctx"] & CTX_IRQ for v in game_csr.values())
+            sug.append(("$GSMFIELDFix", 1, "the game reads CSR (%d place%s)%s" % (
+                len(game_csr), "" if len(game_csr) == 1 else "s",
+                ", from an interrupt handler: needs the DXE build (gsm-dev)" if irq else "")))
+        elif interlaced:
+            sug.append(("$GSMFIELDFix", 0, "no CSR reads by the game"))
+        if byte_reads:
+            warn.append("byte reads of CSR at %s: FIELD Flipping cannot change those, a patch is needed" %
+                        ", ".join("%08X" % pc for pc, _ in byte_reads))
+        raster = sorted({REGS[reg] for reg, _ in self.values if REGS[reg] in ("SYNCH1", "SYNCH2", "SYNCV", "SRFSH")})
+        if raster:
+            warn.append("the game programs its own timing (%s): GSM may fight it" % ", ".join(raster))
+        if len(modes) > 1:
+            warn.append("%d modes on screen (%s): one GSM setting must cover them all" % (
+                len(modes), ", ".join("%d wide, DH+1 %d, SMODE2 0x%X" % (m["geo"]["width"], m["height"], m["smode2"])
+                                      for m in modes)))
+        if self.overflow:
+            warn.append("tables full: %s (more values than listed)" % ", ".join(n for b, n in OVF.items() if self.overflow & b))
+        if not self.flags & F_VBLANK:
+            warn.append("no frame counts: IGR's VBlank handler never ran (the game never opened the pad?)")
+        return sug, warn
+
+    def report(self):
+        h, out = self.header, []
+        out.append("== %s  (%d run%s: %s)" % (self.game, len(self.files), "" if len(self.files) == 1 else "s",
+                                           ", ".join(os.path.basename(f) for f in self.files)))
+        out.append("RiptOPL %s, ROM %s, GS rev 0x%02X id 0x%02X, compat 0x%X" % (
+            h["riptopl"], h["romver"] or "?", h["gs_rev"], h["gs_id"], h["compat"]))
+        g = h["gsm"]
+        out.append("GSM settings stored for the game (not applied): %s, mode row %d, H/V scale %d/%d, X/Y %d/%d, FIELD fix %d" % (
+            "on" if g["enabled"] else "off", g["vmode"], g["hscale"], g["vscale"], g["xoff"], g["yoff"], g["fieldfix"]))
+        out.append("Recorded: %d frames (%.0f s), %d GS writes, %d CSR reads, %d other privileged writes" % (
+            self.vblanks, self.seconds(self.vblanks), self.gs_writes, self.csr_reads, self.other))
+        out.append("")
+        out.append("SetGsCrt calls:")
+        for (interlace, mode, ffmd), e in sorted(self.crt.items(), key=lambda kv: kv[1]["first_vb"]):
+            out.append("  interlace=%d mode=0x%02X (%s) ffmd=%d (%s)  x%d, first at %.1f s" % (
+                interlace, mode, GS_MODES.get(mode, "?"), ffmd, "FRAME" if ffmd else "FIELD", e["count"],
+                self.seconds(e["first_vb"])))
+        out.append("")
+        out.append("Display modes (by time on screen):")
+        ranked = self.ranked_modes()
+        total = sum(m["frames"] for m in ranked) or 1
+        main = [(m["pmode"], m["smode2"], m["display1"], m["display2"]) for m in self.main_modes()]
+        out.append("  (* the main mode, + also on screen; height is DH+1 as the game wrote it)")
+        for m in ranked:
+            geo = m["geo"]
+            key = (m["pmode"], m["smode2"], m["display1"], m["display2"])
+            out.append("  %s %dx%d %s  %5.1f%%  %d frames, %d writes, first at %.1f s by %08X" % (
+                "*" if main and key == main[0] else ("+" if key in main else " "), geo["width"], m["height"],
+                ("FRAME" if m["frame"] else "FIELD") if m["interlaced"] else "progressive",
+                100.0 * m["frames"] / total, m["frames"], m["writes"], self.seconds(m["first_vb"]), m["pc"]))
+            out.append("      SMODE2 0x%X PMODE 0x%04X circuit %d DISPLAY%d 0x%016X: DX %d DY %d MAGH %d MAGV %d DW %d DH %d" % (
+                m["smode2"], m["pmode"], m["circuit"], m["circuit"], m["display2"] if m["circuit"] == 2 else m["display1"],
+                geo["DX"], geo["DY"], geo["MAGH"], geo["MAGV"], geo["DW"], geo["DH"]))
+        if self.values:
+            out.append("")
+            out.append("Other registers:")
+            for (reg, value), count in sorted(self.values.items()):
+                name = REGS[reg]
+                text = dispfb(value) if name.startswith("DISPFB") else "0x%016X" % value
+                out.append("  %-8s %s  x%d" % (name, text, count))
+        out.append("")
+        out.append("CSR reads:")
+        if not self.csr:
+            out.append("  none")
+        for (pc, width), e in sorted(self.csr.items(), key=lambda kv: -kv[1]["count"]):
+            out.append("  %08X %-16s %-16s x%d, first at %.1f s" % (pc, LOADS[width & 7], ctx_text(e["ctx"]), e["count"],
+                                                                   self.seconds(e["first_vb"])))
+        out.append("")
+        out.append("GS write places:")
+        for (pc, reg), e in sorted(self.sites.items(), key=lambda kv: -kv[1]["count"]):
+            out.append("  %08X %-8s %-16s x%d" % (pc, REGS[reg & 31], ctx_text(e["ctx"]), e["count"]))
+        sug, warn = self.suggestions()
+        out.append("")
+        out.append("Suggested settings:")
+        for key, value, why in sug:
+            out.append("  %s=%s   (%s)" % (key, value, why))
+        for w in warn:
+            out.append("  ! " + w)
+        return "\n".join(out)
+
+
+def load(paths, merge=True):
+    files = []
+    for p in paths:
+        if os.path.isdir(p):
+            files += [os.path.join(p, n) for n in sorted(os.listdir(p)) if n.upper().endswith(".BIN")]
+        else:
+            files.append(p)
+    games = {}
+    for f in files:
+        with open(f, "rb") as fh:
+            data = fh.read()
+        prof = Profile()
+        prof.add(f, data)
+        key = prof.game if merge else f
+        if key in games:
+            games[key].add(f, data)
+        else:
+            games[key] = prof
+    return games
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("paths", nargs="+", help=".BIN records or folders of them (the card's RIPTGSM folder)")
+    ap.add_argument("--runs", action="store_true", help="report every file on its own instead of merging a game's runs")
+    ap.add_argument("--csv", help="also write one line per game with the suggested settings")
+    args = ap.parse_args(argv)
+    try:
+        games = load(args.paths, merge=not args.runs)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 1
+    for prof in games.values():
+        print(prof.report())
+        print()
+    if args.csv:
+        with open(args.csv, "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["game", "runs", "seconds", "main mode", "settings", "warnings"])
+            for prof in games.values():
+                sug, warn = prof.suggestions()
+                main_mode = prof.main_modes()[0] if prof.modes else None
+                w.writerow([prof.game, len(prof.files), round(prof.seconds(prof.vblanks)),
+                            "%dx%d" % (main_mode["geo"]["width"], main_mode["height"]) if main_mode else "",
+                            " ".join("%s=%s" % (k, v) for k, v, _ in sug), "; ".join(warn)])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

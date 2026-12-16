@@ -130,6 +130,9 @@ static int GSMYOffset;
 static int GSMHScale;
 static int GSMVScale;
 static int GSMFIELDFix;
+#ifdef GSM_PROFILE
+static int GSMProfile; // "Profile only": $GSMProfile, always the game's own key
+#endif
 // Set while the GSM page is being shown as the GLOBAL defaults page (Settings -> Display Settings),
 // where there is no game and therefore no per-game config set: the load/save legs must stay off
 // configSet entirely, because configGetInt() dereferences it without a NULL check.
@@ -1071,6 +1074,9 @@ int guiGameShowGSConfig(int forceGlobal)
     diaSetEnum(diaGSConfig, GSMCFG_GSMSOURCE, settingsSource);
     diaSetEnum(diaGSConfig, GSMCFG_GSMVMODE, gsmvmodeNames);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMSOURCE, !forceGlobal);
+#ifdef GSM_PROFILE
+    diaSetEnabled(diaGSConfig, GSMCFG_GSMPROFILE, !forceGlobal); // a per-game switch only
+#endif
 
     if (forceGlobal)
         guiGameLoadGSMConfig(NULL, configGetByType(CONFIG_GAME));
@@ -2123,6 +2129,15 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
         configSetInt(configGame, CONFIG_ITEM_GSMFIELDFIX, GSMFIELDFix);
     }
 
+#ifdef GSM_PROFILE
+    // "Profile only" belongs to the game whatever $GSMSource says, and stays on until it is unticked.
+    diaGetInt(diaGSConfig, GSMCFG_GSMPROFILE, &GSMProfile);
+    if (GSMProfile)
+        result = configSetInt(configSet, CONFIG_ITEM_GSMPROFILE, 1);
+    else
+        configRemoveKey(configSet, CONFIG_ITEM_GSMPROFILE);
+#endif
+
     /// Cheats ///
     diaGetInt(diaCheatConfig, CHTCFG_CHEATSOURCE, &gCheatSource);
     diaGetInt(diaCheatConfig, CHTCFG_ENABLECHEAT, &EnableCheat);
@@ -2516,6 +2531,12 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
     diaSetInt(diaGSConfig, GSMCFG_GSMHSCALE, GSMHScale);
     diaSetInt(diaGSConfig, GSMCFG_GSMVSCALE, GSMVScale);
     diaSetInt(diaGSConfig, GSMCFG_GSMFIELDFIX, GSMFIELDFix);
+#ifdef GSM_PROFILE
+    GSMProfile = 0;
+    if (configSet != NULL)
+        configGetInt(configSet, CONFIG_ITEM_GSMPROFILE, &GSMProfile);
+    diaSetInt(diaGSConfig, GSMCFG_GSMPROFILE, GSMProfile);
+#endif
 }
 
 static void guiGameLoadCheatsConfig(config_set_t *configSet, config_set_t *configGame)

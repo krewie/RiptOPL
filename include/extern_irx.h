@@ -126,6 +126,9 @@ IMPORT_BIN2C(igrmbox_irx);
 #ifdef INGAMEDIAG
 IMPORT_BIN2C(freezediag_irx);
 #endif
+#ifdef GSM_PROFILE
+IMPORT_BIN2C(gsmprof_irx);
+#endif
 
 IMPORT_BIN2C(sio2man_irx);
 

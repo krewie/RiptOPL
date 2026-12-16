@@ -1874,6 +1874,15 @@ struct UIItem diaGSConfig[] = {
     {UI_BOOL, GSMCFG_GSMFIELDFIX, 1, 1, _STR_HINT_GSM_FIELD_FIX, 0, 0, {.intvalue = {0, 0}}},
     {UI_BREAK},
 
+#ifdef GSM_PROFILE
+    // "Profile only" (gsmprofile configuration, docs/GSM-PROFILE.md): per game. The game runs at its own mode and GSM
+    // records what it asks of the GS, saved on IGR exit to mc0:/RIPTGSM/. Overrides Enable GSM while it is on.
+    {UI_LABEL, 0, 1, 1, -1, -40, 0, {.label = {"Profile only (record, change nothing)", -1}}},
+    {UI_SPACER},
+    {UI_BOOL, GSMCFG_GSMPROFILE, 1, 1, -1, 0, 0, {.intvalue = {0, 0}}},
+    {UI_BREAK},
+#endif
+
     // buttons
     {UI_OK, 0, 1, 1, -1, 0, 0, {.label = {NULL, _STR_OK}}},
     {UI_BREAK},

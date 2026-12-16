@@ -558,6 +558,10 @@ static void IGR_Thread(void *arg)
             DPRINTF("Stopping GSM...\n");
             DisableGSM();
         }
+#ifdef GSM_PROFILE
+        else if (config->gsmProfile)
+            DisableGSProfiler();
+#endif
 #if defined(RETROACHIEVEMENTS) && RA_EXPERIMENTAL_CARD_DMA
         else if (config->raOverlayBuf)
             DisableGSTracker();
@@ -593,6 +597,10 @@ static void IGR_Thread(void *arg)
 #ifdef INGAMEDIAG
         // Freeze report: write it with the clean IOP, which FreezeDiag_Write reboots again after.
         FreezeDiag_Write();
+#endif
+#ifdef GSM_PROFILE
+        // "GSM: Profile only": save the record to mc0:/RIPTGSM/ with the clean IOP, rebooted again after.
+        GSMProfile_Write();
 #endif
 
         if (EnableDebug)
@@ -674,6 +682,9 @@ static int IGR_Intc_Handler(int cause)
 
 #ifdef INGAMEDIAG
     g_freeze_diag_polls++;
+#endif
+#ifdef GSM_PROFILE
+    GSMProfile_OnVblank(); // the profile's frame count (gsm_api.c)
 #endif
     IGR_CheckInputs();
 

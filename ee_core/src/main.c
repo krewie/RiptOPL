@@ -128,6 +128,12 @@ static int eecoreInit(int argc, char **argv)
             config->GsmConfig.v_scale);
         EnableGSM();
     }
+#ifdef GSM_PROFILE
+    // "GSM: Profile only": record what the game asks of the GS, change nothing (gsm_profile.S). It records what
+    // the tracker below records as well, so the in-game users of that still work.
+    else if (config->gsmProfile)
+        EnableGSProfiler(config->gsmProfile);
+#endif
 #if defined(RETROACHIEVEMENTS) && RA_EXPERIMENTAL_CARD_DMA
     // Cards place themselves by the framebuffer the game last set; GSM records it either way.
     else if (config->raOverlayBuf)

@@ -22,7 +22,7 @@ class ConfigurationTests(unittest.TestCase):
     def test_every_edition_embeds_the_fixed_mx4sio_variant(self):
         for edition in editions.EDITIONS:
             for configuration in editions.CONFIGURATIONS:
-                if editions.EDITIONS[edition]["ra"] and configuration == "ingamediag":
+                if editions.EDITIONS[edition]["ra"] and configuration in ("ingamediag", "gsmprofile"):
                     continue
                 targets = self.targets(edition, configuration)
                 full = "debug" in configuration and configuration != "debugupdater"
@@ -43,7 +43,7 @@ class ConfigurationTests(unittest.TestCase):
             for configuration in editions.CONFIGURATIONS:
                 with self.subTest(edition=edition, configuration=configuration):
                     ra = editions.EDITIONS[edition]["ra"]
-                    if ra and configuration == "ingamediag":
+                    if ra and configuration in ("ingamediag", "gsmprofile"):
                         with self.assertRaisesRegex(ValueError, "RetroAchievements"):
                             self.targets(edition, configuration)
                         continue
@@ -377,8 +377,8 @@ class PublisherTests(unittest.TestCase):
                                      unpacked_elf() + b"extras_ds5")
                     self.assertEqual(bundle.read("LICENSE-USMB2.txt"), b"synthetic-lgpl")
                 with zipfile.ZipFile(root / f"release-{edition}/RIPTOPL-DEBUG.zip") as bundle:
-                    # The 10 debug and diagnostic configurations, and RIPTOPL-DEBUGUPDATER.
-                    self.assertEqual(len([n for n in bundle.namelist() if n.endswith(".ELF")]), 11)
+                    # The 11 debug and diagnostic configurations (gsmprofile included), and RIPTOPL-DEBUGUPDATER.
+                    self.assertEqual(len([n for n in bundle.namelist() if n.endswith(".ELF")]), 12)
                     # Every folder is APP_ plus its ELF name, and its title.cfg and APPINFO.PBT boot that ELF.
                     for name in bundle.namelist():
                         if name.endswith(".ELF"):

@@ -721,6 +721,9 @@ static int IGR_Intc_Handler(int cause)
     // Suspend and Change priority of all threads other then our IGR thread
     // Wakeup and Change priority of our IGR thread
     if (Pad_Data.combo_type != 0x00) {
+#ifdef GSM_PROFILE
+        GSMProfile_Stop(); // the profile's read trap off before the reset touches the GS (gsm_api.c)
+#endif
         IGR_StopDmaAndGs();
 
         // Disable interrupts & reset some peripherals, back to a standard state.

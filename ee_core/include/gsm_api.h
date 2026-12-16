@@ -22,6 +22,7 @@ void setdve_576P(void);
 #ifdef GSM_PROFILE
 void EnableGSProfiler(void *record);
 void DisableGSProfiler(void);
+void GSMProfile_Stop(void);
 void GSMProfile_OnVblank(void);
 void GSMProfile_Write(void); // gsm_profile.c: after the IGR IOP reboot
 #endif

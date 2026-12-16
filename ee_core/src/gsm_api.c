@@ -277,6 +277,15 @@ void EnableGSProfiler(void *record)
     Install_GSHandler();
 }
 
+/* From IGR's VBLANK_END handler, the moment the reset combo is seen: the trap goes off before that handler stops
+   DMA and polls the GS CSR, and before ResetEE, so nothing of the reset runs through GSHandler. The record is
+   complete by then; DisableGSProfiler restores the vector later, as before. Kernel mode only (BPC is COP0). */
+void GSMProfile_Stop(void)
+{
+    if (GSMFlags.profile)
+        Disable_GSBreakpoint();
+}
+
 void DisableGSProfiler(void)
 {
     if (!GSMFlags.profile)

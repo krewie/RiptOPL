@@ -304,9 +304,10 @@ ps_loop:
     bne     $t9, $t7, ps_next
     nop
     lhu     $t9, GSMP_C_COUNT($t4)
-    sltiu   $v1, $t9, 0xFFFF                        # stop at 0xFFFF: 0 means a free entry
-    beqz    $v1, ps_done
     addiu   $t9, $t9, 1
+    andi    $v1, $t9, 0xFFFF                        # wraps to 0 past 0xFFFF: keep 0xFFFF (0 means a free entry)
+    beqz    $v1, ps_done
+    nop
     b       ps_done
     sh      $t9, GSMP_C_COUNT($t4)
 ps_next:

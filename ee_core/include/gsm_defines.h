@@ -92,3 +92,6 @@ GS_MODE_DTV_1080P=0x54
 .equ SMODE2_adaptation,           17 # BYTE -> Adapted SMODE2 patch value
 
 .equ TRACK_ONLY, 19
+
+.equ H_scale, 20
+.equ V_scale, 21

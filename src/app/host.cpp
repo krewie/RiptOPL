@@ -308,6 +308,8 @@ public:
             config->GsmConfig.k576P_fix = gsm_config.k576P_fix;
             config->GsmConfig.kGsDxDyOffsetSupported = gsm_config.kGsDxDyOffsetSupported;
             config->GsmConfig.FIELD_fix = gsm_config.FIELD_fix;
+            config->GsmConfig.h_scale = gsm_config.h_scale;
+            config->GsmConfig.v_scale = gsm_config.v_scale;
         }
 
         config->IgrAltCombo = guiIgrComboMask(gIgrAltCombo); // the user's own IGR combo, 0: the usual ones

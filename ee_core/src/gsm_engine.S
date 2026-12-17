@@ -1279,10 +1279,10 @@ Enable_GSBreakpoint:
 
     li      $a0, TRAP_BASE                          # Address base for trapping
     li      $a1, TRAP_MASK                          # Address mask for GSM
-    la      $t1, GSMFlags
-    lbu     $t0, TRACK_ONLY($t1)                    # t0 = TRACK_ONLY (kept for the BPC choice below)
+    la      $t0, GSMFlags
+    lbu     $t0, TRACK_ONLY($t0)
     beqz    $t0, gs_trap_address_ready
-    lbu     $t1, FIELD_fix($t1)                     # (delay slot) t1 = FIELD_fix (kept for the BPC choice below)
+    nop
     li      $a1, 0x1FFFFF0F                         # RA: exclude CSR/IMR status page
  gs_trap_address_ready:
 
@@ -1303,15 +1303,11 @@ Enable_GSBreakpoint:
     mfbpc   $a3
     sync.p                                          # Await instruction completion
 
-    # Data read & write breakpoint on (DRE, DWE, DUE, DKE = 1).
-    # Syscalls are run in kernel mode.
-    # With FIELD Flipping on, DXE is set too: it also traps accesses made with Status.EXL
-    # set (INTC/VBlank handlers), where some games read CSR.FIELD (Silent Hill 2 FMV Scheduler). Off: BPC stays as before.
-    andi    $t1, $t1, 4                             # t1 = FIELD_fix enable bit (bit 2)
-    sll     $t1, $t1, 16                            # bit 2 -> bit 18 (DXE)
-    lui     $a2, 0x6028                             # a2 = 0x60280000
+    li      $a2, 0x60280000                         # Data read & write breakpoint on (DRE, DWE, DUE, DKE = 1). Syscalls are run in kernel mode, for the EE.
+    la      $t0, GSMFlags
+    lbu     $t0, TRACK_ONLY($t0)
     beqz    $t0, gs_trap_control_ready
-    or      $a2, $a2, $t1                           # (delay slot) a2 = 0x602C0000 with FIELD flipping ON.
+    nop
     li      $a2, 0x20280000                         # RA: writes only, never poll reads
  gs_trap_control_ready:
 

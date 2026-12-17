@@ -1,9 +1,9 @@
 /*
-  GSM "Profile only": saving the record (the gsmprofile configuration, GSM_PROFILE).
+  GSM "Profile": saving the record (the gsmprofile configuration, GSM_PROFILE).
 
-  The recorder (gsm_profile.S) fills a 1 KB record the launcher reserved at the end of module storage. On IGR
+  The recorder (gsm_profile.S) fills the record the launcher reserved at the end of module storage. On IGR
   exit, after the IOP reboot, this copies it to the IOP unchanged and loads gsmprof.irx, which writes it to
-  mc0:/RIPTGSM/<game ID>_<n>.BIN with the ROM card driver (as the freeze report and IGS use). No formatting
+  mc0:/RIPTGSM/<game ID>_<tag>_<n>.BIN with the ROM card driver (as the freeze report and IGS use). No formatting
   happens in the game: tools/gsm_profile.py decodes the file on a PC. Then the IOP is rebooted again, so the rest
   of IGR starts from a clean IOP (the same sequence as FreezeDiag_Write).
 */
@@ -18,14 +18,12 @@
 #include <iopcontrol.h>
 
 extern gsm_profile_t *GSMProfBuf;
-extern u32 GSMProfVblanks;
-extern u32 GSMProfFrames[GSMP_MODE_MAX];
+void GSMProfile_Finish(gsm_profile_t *p); // gsm_api.c
 
 void GSMProfile_Write(void)
 {
     static const char hex[] = "0123456789ABCDEF";
     gsm_profile_t *p = GSMProfBuf;
-    volatile gsm_profile_t *u;
     char arg[9]; // the IOP address of the copy, eight hex digits
     u8 *iop;
     int i;
@@ -34,15 +32,9 @@ void GSMProfile_Write(void)
         return;
     GSMProfBuf = NULL; // once
 
-    // The trap is off (DisableGSProfiler). Whatever the cache holds goes to memory first, then the frame counts are
-    // written past the cache, so the copy below reads one consistent record.
-    FlushCache(0);
-    u = (volatile gsm_profile_t *)UNCACHED_SEG(p);
-    u->vblanks = GSMProfVblanks;
-    for (i = 0; i < GSMP_MODE_MAX; i++)
-        u->mode[i].frames = GSMProfFrames[i];
-    u->flags |= GSMP_F_SAVED | (GSMProfVblanks ? GSMP_F_VBLANK : 0);
-    asm volatile("sync.l");
+    // The trap is off (DisableGSM / DisableGSProfiler): the counts, the VBlank timing and GSM's output go in, past the
+    // cache, so the copy below reads one consistent record.
+    GSMProfile_Finish(p);
 
     if (EnableDebug)
         DBGCOL(0xFF0080, GSMPROF, "Loading the memory card drivers");

@@ -111,6 +111,10 @@ static int eecoreInit(int argc, char **argv)
     DPRINTF("RA watchlist = %d entries, %d bytes\n", config->raWatchCount, config->raSnapBytes);
 #endif
 
+#ifdef GSM_PROFILE
+    // "GSM: Profile": attached before GSM or the tracker arms its breakpoint, whose BPC choice reads PROFILE
+    int profiling = config->gsmProfile != NULL && GSMProfile_Attach(config->gsmProfile);
+#endif
     if (config->EnableGSMOp) {
         UpdateGSMParams(
             config->GsmConfig.interlace,
@@ -129,10 +133,10 @@ static int eecoreInit(int argc, char **argv)
         EnableGSM();
     }
 #ifdef GSM_PROFILE
-    // "GSM: Profile only": record what the game asks of the GS, change nothing (gsm_profile.S). It records what
-    // the tracker below records as well, so the in-game users of that still work.
-    else if (config->gsmProfile)
-        EnableGSProfiler(config->gsmProfile);
+    // "GSM: Profile" with Enable GSM off, a native run: record what the game asks of the GS, change nothing
+    // (gsm_profile.S). It records what the tracker below records as well, so the in-game users of that still work.
+    else if (profiling)
+        EnableGSProfiler();
 #endif
 #if defined(RETROACHIEVEMENTS) && RA_EXPERIMENTAL_CARD_DMA
     // Cards place themselves by the framebuffer the game last set; GSM records it either way.

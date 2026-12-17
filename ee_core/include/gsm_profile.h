@@ -1,22 +1,25 @@
 /*
   GSM profile record (the gsmprofile configuration, GSM_PROFILE).
 
-  "GSM: Profile only" runs a game at its own video mode with GSM changing nothing. GSM's GS breakpoint
-  traps every privileged-register write, every CSR read (also from interrupt handlers: BPC.DXE) and
-  every SetGsCrt call, and gsm_profile.S keeps each DISTINCT value in this record. The launcher reserves
-  it at the end of module storage and fills the header; ee_core only records into it, counts VBlanks from
-  IGR's VBLANK_END handler, and on IGR exit hands the 1 KB to gsmprof.irx, which writes it unchanged to
-  mc0:/RIPTGSM/<game ID>_<n>.BIN. tools/gsm_profile.py decodes it on a PC.
+  "GSM: Profile" records what a game asks of the GS. With Enable GSM off the game runs at its own video mode
+  (a native run); with it on, GSM applies the game's settings as usual and the record also keeps what GSM
+  was set to send and the VBlank rate the console really produced. GSM's GS breakpoint traps every
+  privileged-register write, every CSR read (also from interrupt handlers: BPC.DXE) and every SetGsCrt call,
+  and gsm_profile.S keeps each DISTINCT value the GAME wrote in this record. The launcher reserves it at the
+  end of module storage, fills the header and picks the card file; ee_core records into it, counts and times
+  VBlanks from IGR's VBLANK_END handler, and on IGR exit hands it to gsmprof.irx, which writes it unchanged to
+  mcN:/RIPTGSM/<game ID>_<tag>_<n>.BIN (tag NAT, or GSM's output mode: 480P, 720P, ...). tools/gsm_profile.py
+  decodes it on a PC.
 
-  Layout version 1, little-endian, GSMP_BYTES long. The GSMP_* offsets below are used by gsm_profile.S;
+  Layout version 2 (version 1: 1024 bytes, no output block, no tag), little-endian, GSMP_BYTES long. The GSMP_* offsets below are used by gsm_profile.S;
   the structs carry static checks against them, and tools/gsm_profile.py reads the same layout.
 */
 #ifndef GSM_PROFILE_H
 #define GSM_PROFILE_H
 
 #define GSMP_MAGIC   0x504D5347 /* "GSMP" */
-#define GSMP_VERSION 1
-#define GSMP_BYTES   1024
+#define GSMP_VERSION 2
+#define GSMP_BYTES   1280
 
 /* Table sizes */
 #define GSMP_CRT_MAX   4  /* distinct SetGsCrt(interlace, mode, ffmd) calls */
@@ -24,6 +27,16 @@
 #define GSMP_SITE_MAX  16 /* distinct (code address, register) GS write places */
 #define GSMP_VALUE_MAX 10 /* distinct values of SMODE1, SRFSH, SYNCH1/2, SYNCV, DISPFB1/2 (FBP masked) */
 #define GSMP_CSR_MAX   6  /* distinct (code address, width) CSR read places */
+
+/* Output block (version 2) */
+#define GSMP_OUT          0x400
+#define GSMP_O_REGS       0x400 /* u64[11] */
+#define GSMP_O_CRT        0x458 /* s16 interlace, mode, ffmd */
+#define GSMP_O_VB_CYCLES  0x460 /* u64 */
+#define GSMP_O_VB_TIMED   0x468 /* u32 */
+#define GSMP_O_VB_MIN     0x46C /* u32 */
+#define GSMP_O_VB_MAX     0x470 /* u32 */
+#define GSMP_EE_HZ        294912000u
 
 /* Header */
 #define GSMP_H_MAGIC        0x00 /* u32 */
@@ -43,6 +56,8 @@
 #define GSMP_H_GSM_FIELDFIX 0x50 /* u8 */
 #define GSMP_H_SAVE_SLOT    0x51 /* u8, 1 + the card slot the launcher chose for the file, 0: none (nothing is saved) */
 #define GSMP_H_SAVE_RUN     0x52 /* u8, the file's number, 1 to GSMP_RUNS */
+#define GSMP_H_GSM_APPLIED  0x53 /* u8, 1: GSM ran with the settings above (the output block is filled), 0: native run */
+#define GSMP_H_SAVE_TAG     0x54 /* char[6], the file name's tag: "NAT", or GSM's output mode ("480P", "720P", ...) */
 #define GSMP_H_VBLANKS      0x60 /* u32, VBlanks counted while the game ran (from its first pad open) */
 #define GSMP_H_GS_WRITES    0x64 /* u32, trapped GS writes: also the record's sequence clock */
 #define GSMP_H_CSR_READS    0x68 /* u32 */
@@ -168,7 +183,9 @@ typedef struct
     u32 compat;
     u8 gsm_enabled, gsm_vmode, gsm_hscale, gsm_vscale;
     s16 gsm_xoff, gsm_yoff;
-    u8 gsm_fieldfix, save_slot, save_run, pad0[13];
+    u8 gsm_fieldfix, save_slot, save_run, gsm_applied;
+    char save_tag[6];
+    u8 pad0[6];
     u32 vblanks, gs_writes, csr_reads, other;
     u16 overflow;
     u8 cur_mode, flags;
@@ -178,6 +195,14 @@ typedef struct
     gsmp_site_t site[GSMP_SITE_MAX];
     gsmp_value_t value[GSMP_VALUE_MAX];
     gsmp_csr_t csr[GSMP_CSR_MAX];
+    /* Output block (version 2): written by ee_core on IGR exit */
+    u64 out_regs[11];        /* GSM's target registers (GSMDestGSRegs): PMODE SMODE1 SMODE2 SRFSH SYNCH1 SYNCH2 SYNCV
+                                DISPFB1 DISPLAY1 DISPFB2 DISPLAY2; 0 in a native run */
+    s16 out_interlace, out_mode, out_ffmd, pad3; /* the SetGsCrt GSM made in the game's place */
+    u64 vb_cycles;           /* CPU cycles (COP0 Count, 294.912 MHz) over vb_timed regular VBlank intervals */
+    u32 vb_timed;            /* intervals in vb_cycles: those between 1/100 s and 1/20 s */
+    u32 vb_min, vb_max;      /* the shortest and longest interval seen, in cycles (any length) */
+    u8 reserved[GSMP_BYTES - 0x474];
 } __attribute__((aligned(64))) gsm_profile_t;
 
 #define GSMP_CHECK(cond)          typedef char gsmp_check_##__LINE__[(cond) ? 1 : -1]
@@ -195,6 +220,9 @@ GSMP_CHECK_AT(10, offsetof(gsm_profile_t, value) == GSMP_VALUE && sizeof(gsmp_va
 GSMP_CHECK_AT(11, offsetof(gsm_profile_t, csr) == GSMP_CSR && sizeof(gsmp_csr_t) == GSMP_CSR_SIZE);
 GSMP_CHECK_AT(12, offsetof(gsmp_mode_t, frames) == GSMP_M_FRAMES && offsetof(gsmp_mode_t, pc) == GSMP_M_PC);
 GSMP_CHECK_AT(15, offsetof(gsmp_site_t, status) == GSMP_S_STATUS && offsetof(gsmp_csr_t, status) == GSMP_R_STATUS);
+GSMP_CHECK_AT(16, offsetof(gsm_profile_t, gsm_applied) == GSMP_H_GSM_APPLIED && offsetof(gsm_profile_t, save_tag) == GSMP_H_SAVE_TAG);
+GSMP_CHECK_AT(17, offsetof(gsm_profile_t, out_regs) == GSMP_O_REGS && offsetof(gsm_profile_t, out_interlace) == GSMP_O_CRT);
+GSMP_CHECK_AT(18, offsetof(gsm_profile_t, vb_cycles) == GSMP_O_VB_CYCLES && offsetof(gsm_profile_t, vb_max) == GSMP_O_VB_MAX);
 GSMP_CHECK_AT(14, offsetof(gsm_profile_t, save_slot) == GSMP_H_SAVE_SLOT && offsetof(gsm_profile_t, save_run) == GSMP_H_SAVE_RUN);
 GSMP_CHECK_AT(13, offsetof(gsmp_mode_t, smode2) == GSMP_M_SMODE2 && offsetof(gsmp_csr_t, first_vblank) == GSMP_R_FIRST_VB);
 #undef GSMP_CHECK
@@ -202,9 +230,15 @@ GSMP_CHECK_AT(13, offsetof(gsmp_mode_t, smode2) == GSMP_M_SMODE2 && offsetof(gsm
 
 #define GSMP_RUNS 9 /* files kept per game: <ID>_1.BIN .. <ID>_9.BIN; with all nine taken, _9 is written again */
 
-/* The file's path: "mcN:/RIPTGSM/" + the game ID (letters, digits, '_' and '.'; anything else becomes '_') + "_n.BIN".
-   path needs 40 bytes. Shared by the launcher, which picks the slot and number, and gsmprof.irx, which writes it. */
-static inline int gsmp_card_path(char *path, int slot, const char *id, int run)
+/* The file's path: "mcN:/RIPTGSM/" + the game ID (letters, digits, '_' and '.'; anything else becomes '_') + "_" + tag
+   (up to 5 characters, the same rule) + "_n.BIN": at most 30 characters of name, inside the card's 31. path needs 48
+   bytes. Shared by the launcher, which picks the slot, tag and number, and gsmprof.irx, which writes it. */
+static inline char gsmp_name_char(char c)
+{
+    return ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.') ? c : '_';
+}
+
+static inline int gsmp_card_path(char *path, int slot, const char *id, const char *tag, int run)
 {
     static const char dir[] = "mc0:/RIPTGSM/";
     int len = 0, i;
@@ -212,15 +246,17 @@ static inline int gsmp_card_path(char *path, int slot, const char *id, int run)
     for (i = 0; dir[i] != '\0'; i++)
         path[len++] = dir[i];
     path[2] = (char)('0' + slot);
-    for (i = 0; i < 15 && id[i] != '\0'; i++) {
-        char c = id[i];
-        int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
-        path[len++] = ok ? c : '_';
-    }
+    for (i = 0; i < 15 && id[i] != '\0'; i++)
+        path[len++] = gsmp_name_char(id[i]);
     if (i == 0) {
         static const char none[] = "UNKNOWN";
         for (i = 0; none[i] != '\0'; i++)
             path[len++] = none[i];
+    }
+    if (tag != 0 && tag[0] != '\0') {
+        path[len++] = '_';
+        for (i = 0; i < 5 && tag[i] != '\0'; i++)
+            path[len++] = gsmp_name_char(tag[i]);
     }
     path[len++] = '_';
     path[len++] = (char)('0' + run);

@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Decode GSM "Profile only" records and suggest GSM settings (the gsmprofile configuration).
+"""Decode GSM "Profile" records: suggest GSM settings, and check GSM's output (the gsmprofile configuration).
 
-A game launched with "Profile only" on runs at its own video mode; GSM records what it asks of the GS
-(ee_core/src/gsm_profile.S) and IGR exit saves the 1 KB record to mc0:/RIPTGSM/<game ID>_<n>.BIN. Copy that
-folder to a PC and run:
+A game launched with "Profile" on records what it asks of the GS (ee_core/src/gsm_profile.S); IGR exit saves the
+record to mc0:/RIPTGSM/<game ID>_<tag>_<n>.BIN. With Enable GSM off the game runs at its own mode (tag NAT, a native
+run: this script suggests settings); with it on, GSM applies the game's settings and the record also keeps what GSM
+sent and the VBlank rate the console really produced (tag: the output mode, 480P, 720P, ...: this script checks it).
+Runs are merged per game and kind. Copy the folder to a PC and run:
 
     python3 tools/gsm_profile.py RIPTGSM/              # a report per game, every run of a game merged
     python3 tools/gsm_profile.py RIPTGSM/ --csv compat.csv
     python3 tools/gsm_profile.py SLPM_650.98_1.BIN --runs   # each file on its own, not merged
 
-The layout is ee_core/include/gsm_profile.h (version 1); .github/scripts/test_gsm_profile.py checks that this
+The layout is ee_core/include/gsm_profile.h (version 2; version 1 files, from before the tags, still read); .github/scripts/test_gsm_profile.py checks that this
 file and that header agree. Standard library only.
 """
 import argparse
@@ -19,13 +21,17 @@ import struct
 import sys
 
 MAGIC = 0x504D5347
-VERSION = 1
-BYTES = 1024
+VERSION = 2
+BYTES = 1280
+SIZES = {1: 1024, 2: 1280}
+EE_HZ = 294912000
 
 CRT_MAX, MODE_MAX, SITE_MAX, VALUE_MAX, CSR_MAX = 4, 8, 16, 10, 6
 CRT, MODE, SITE, VALUE, CSR = 0x080, 0x0C0, 0x240, 0x300, 0x3A0
 
-HEADER = struct.Struct("<IHH16s24s16sIIBBBBhhB15xIIIIHBB12x")
+HEADER = struct.Struct("<IHH16s24s16sIIBBBBhhBBBB6s6xIIIIHBB12x")
+OUT = 0x400
+OUT_BLOCK = struct.Struct("<11Q3h2xQIII")
 CRT_ENTRY = struct.Struct("<HHHHII")
 MODE_ENTRY = struct.Struct("<QQHBxIIIIIII")
 SITE_ENTRY = struct.Struct("<IBBHI")
@@ -41,8 +47,16 @@ REGS = ["PMODE", "SMODE1", "SMODE2", "SRFSH", "SYNCH1", "SYNCH2", "SYNCV", "DISP
         "CSR", "IMR", "REG_1020", "REG_1030", "BUSDIR", "REG_1050", "REG_1060", "REG_1070",
         "SIGLBLID", "REG_1090", "REG_10A0", "REG_10B0", "REG_10C0", "REG_10D0", "REG_10E0", "REG_10F0"]
 LOADS = ["lb (8, signed)", "lbu (8)", "lh (16, signed)", "lhu (16)", "lw (32)", "lwu (32)", "ld (64)", "lq (128)"]
-GS_MODES = {0x02: "NTSC", 0x03: "PAL", 0x1A: "VGA 640x480 60", 0x50: "480p", 0x51: "1080i", 0x52: "720p",
-            0x53: "576p", 0x54: "1080p"}
+GS_MODES = {0x02: "NTSC", 0x03: "PAL", 0x50: "480p", 0x51: "1080i", 0x52: "720p", 0x53: "576p", 0x54: "1080p",
+            0x1A: "VGA 640x480 60", 0x1B: "VGA 640x480 72", 0x1C: "VGA 640x480 75", 0x1D: "VGA 640x480 85",
+            0x2A: "VGA 800x600 56", 0x2B: "VGA 800x600 60", 0x2C: "VGA 800x600 72", 0x2D: "VGA 800x600 75",
+            0x2E: "VGA 800x600 85", 0x3B: "VGA 1024x768 60", 0x3C: "VGA 1024x768 70", 0x3D: "VGA 1024x768 75",
+            0x3E: "VGA 1024x768 85", 0x4A: "VGA 1280x1024 60", 0x4B: "VGA 1280x1024 75"}
+# VBlanks per second each output mode should give (interlaced modes: one per field). GSM's own 1080p (0x54) has no
+# known rate yet: the measurement is what tells.
+MODE_HZ = {0x02: 59.94, 0x03: 50.0, 0x50: 59.94, 0x51: 59.94, 0x52: 59.94, 0x53: 50.0}
+MODE_HZ.update({m: float(GS_MODES[m].split()[-1]) for m in GS_MODES if GS_MODES[m].startswith("VGA")})
+OUT_REGS = ["PMODE", "SMODE1", "SMODE2", "SRFSH", "SYNCH1", "SYNCH2", "SYNCV", "DISPFB1", "DISPLAY1", "DISPFB2", "DISPLAY2"]
 PSM = {0x00: "PSMCT32", 0x01: "PSMCT24", 0x02: "PSMCT16", 0x0A: "PSMCT16S"}
 # $GSMVMode rows (src/ui/guigame.cpp gsmvmodeNames) the suggestions use
 VMODE_480P = 8
@@ -99,20 +113,36 @@ class Profile:
 
     def __init__(self):
         self.files, self.game, self.header = [], "", {}
+        self.kind, self.applied, self.out = "NAT", False, None
         self.vblanks = self.gs_writes = self.csr_reads = self.other = 0
+        self.vb_cycles = self.vb_timed = self.vb_max = 0
+        self.vb_min = None
         self.overflow = self.flags = 0
         self.crt, self.modes, self.sites, self.values, self.csr = {}, {}, {}, {}, {}
 
     def add(self, path, data):
-        if len(data) < BYTES:
-            raise ValueError("%s: %d bytes, a record is %d" % (path, len(data), BYTES))
+        if len(data) < HEADER.size:
+            raise ValueError("%s: %d bytes, too short for a record" % (path, len(data)))
         h = HEADER.unpack_from(data, 0)
-        (magic, version, size, game, riptopl, romver, gs_csr, compat, en, vmode, hs, vs, xo, yo, ff,
-         vblanks, gs_writes, csr_reads, other, overflow, cur_mode, flags) = h
+        (magic, version, size, game, riptopl, romver, gs_csr, compat, en, vmode, hs, vs, xo, yo, ff, _slot, _run,
+         applied, tag, vblanks, gs_writes, csr_reads, other, overflow, cur_mode, flags) = h
         if magic != MAGIC:
             raise ValueError("%s: not a GSM profile record" % path)
-        if version != VERSION or size != BYTES:
-            raise ValueError("%s: record version %d, this script reads version %d" % (path, version, VERSION))
+        if SIZES.get(version) != size or len(data) < size:
+            raise ValueError("%s: record version %d (%d bytes), this script reads versions %s" % (
+                path, version, size, ", ".join(map(str, sorted(SIZES)))))
+        self.kind = cstr(tag) if version >= 2 and cstr(tag) else "NAT"
+        self.applied = version >= 2 and bool(applied)
+        if version >= 2:
+            regs = OUT_BLOCK.unpack_from(data, OUT)
+            out_regs, (o_int, o_mode, o_ffmd), (cyc, timed, vmin, vmax) = regs[:11], regs[11:14], regs[14:]
+            if self.applied:
+                self.out = {"regs": dict(zip(OUT_REGS, out_regs)), "interlace": o_int, "mode": o_mode, "ffmd": o_ffmd}
+            self.vb_cycles += cyc
+            self.vb_timed += timed
+            if vmin:
+                self.vb_min = vmin if self.vb_min is None else min(self.vb_min, vmin)
+            self.vb_max = max(self.vb_max, vmax)
         self.files.append(path)
         self.game = self.game or cstr(game)
         self.header = {"riptopl": cstr(riptopl), "romver": cstr(romver), "gs_rev": (gs_csr >> 16) & 0xFF,
@@ -157,6 +187,9 @@ class Profile:
                 e["ctx"] |= ctx
 
     # -- reading it --
+    def measured_hz(self):
+        return EE_HZ * self.vb_timed / self.vb_cycles if self.vb_cycles else None
+
     def ntsc(self):
         return not any(mode == 0x03 for _, mode, _ in self.crt)
 
@@ -281,19 +314,58 @@ class Profile:
             out.append((name, h, v, width * h, vck, lines * v, tv_lines, crop))
         return out
 
+    def expected_hz(self):
+        if self.out:
+            return MODE_HZ.get(self.out["mode"])
+        return 50.0 if not self.ntsc() else 59.94
+
+    def rate_lines(self):
+        hz = self.measured_hz()
+        if hz is None:
+            return ["VBlank rate: not measured (no regular VBlanks timed)"]
+        line = "VBlank rate: %.2f Hz measured over %d intervals (shortest %.1f ms, longest %.1f ms)" % (
+            hz, self.vb_timed, 1000.0 * (self.vb_min or 0) / EE_HZ, 1000.0 * self.vb_max / EE_HZ)
+        want = self.expected_hz()
+        if want is None:
+            return [line, "  (no expected rate known for this output mode)"]
+        if abs(hz - want) <= 1.0:
+            return [line + ": as expected (%.2f)" % want]
+        return [line, "  ! expected %.2f Hz for %s: the GS is not running the timing it was given" % (
+            want, GS_MODES.get(self.out["mode"], "this mode") if self.out else ("NTSC" if self.ntsc() else "PAL"))]
+
+    def output_lines(self):
+        o, regs = self.out, self.out["regs"]
+        out = ["", "GSM output (what GSM set the GS to send):"]
+        out.append("  SetGsCrt in the game's place: interlace=%d mode=0x%02X (%s) ffmd=%d" % (
+            o["interlace"], o["mode"] & 0xFFFF, GS_MODES.get(o["mode"], "?"), o["ffmd"]))
+        for name in ("DISPLAY1", "DISPLAY2"):
+            if regs[name]:
+                g = display(regs[name])
+                out.append("  %s 0x%016X: DX %d DY %d MAGH %d MAGV %d DW %d DH %d (%d VCK x %d lines on screen)" % (
+                    name, regs[name], g["DX"], g["DY"], g["MAGH"], g["MAGV"], g["DW"], g["DH"], g["DW"] + 1, g["DH"] + 1))
+        for name in ("SMODE2", "SYNCV", "SMODE1", "SYNCH1", "SYNCH2", "SRFSH", "PMODE"):
+            if regs[name]:
+                out.append("  %-8s 0x%016X" % (name, regs[name]))
+        return out
+
     def report(self):
         h, out = self.header, []
-        out.append("== %s  (%d run%s: %s)" % (self.game, len(self.files), "" if len(self.files) == 1 else "s",
-                                           ", ".join(os.path.basename(f) for f in self.files)))
+        out.append("== %s  [%s]  (%d run%s: %s)" % (
+            self.game, "native run" if not self.applied else "GSM on, " + self.kind, len(self.files),
+            "" if len(self.files) == 1 else "s", ", ".join(os.path.basename(f) for f in self.files)))
         out.append("RiptOPL %s, ROM %s, GS rev 0x%02X id 0x%02X, compat 0x%X" % (
             h["riptopl"], h["romver"] or "?", h["gs_rev"], h["gs_id"], h["compat"]))
         g = h["gsm"]
-        out.append("GSM settings stored for the game (not applied): %s, mode row %d, H/V scale %d/%d, X/Y %d/%d, FIELD fix %d" % (
-            "on" if g["enabled"] else "off", g["vmode"], g["hscale"], g["vscale"], g["xoff"], g["yoff"], g["fieldfix"]))
+        out.append("GSM settings %s: %s, mode row %d, H/V scale %d/%d, X/Y %d/%d, FIELD fix %d" % (
+            "applied" if self.applied else "stored for the game (not applied)", "on" if g["enabled"] else "off",
+            g["vmode"], g["hscale"], g["vscale"], g["xoff"], g["yoff"], g["fieldfix"]))
         out.append("Recorded: %d frames (%.0f s), %d GS writes, %d CSR reads, %d other privileged writes" % (
             self.vblanks, self.seconds(self.vblanks), self.gs_writes, self.csr_reads, self.other))
+        out.extend(self.rate_lines())
+        if self.out:
+            out.extend(self.output_lines())
         out.append("")
-        out.append("SetGsCrt calls:")
+        out.append("SetGsCrt calls (the game's own):")
         for (interlace, mode, ffmd), e in sorted(self.crt.items(), key=lambda kv: kv[1]["first_vb"]):
             out.append("  interlace=%d mode=0x%02X (%s) ffmd=%d (%s)  x%d, first at %.1f s" % (
                 interlace, mode, GS_MODES.get(mode, "?"), ffmd, "FRAME" if ffmd else "FIELD", e["count"],
@@ -344,9 +416,17 @@ class Profile:
                     "; %dx tall would cut %d lines" % (v + 1, crop) if crop > 0 else ""))
         sug, warn = self.suggestions()
         out.append("")
-        out.append("Suggested settings:")
-        for key, value, why in sug:
-            out.append("  %s=%s   (%s)" % (key, value, why))
+        if self.applied:
+            # A GSM run: the settings are already chosen; the native run's suggestions do not apply, its checks do
+            out.append("Checks for this GSM run:")
+            if any(k == "$GSMFIELDFix" and v == 1 for k, v, _ in sug) and not self.header["gsm"]["fieldfix"]:
+                warn.insert(0, "the game reads CSR, but FIELD Flipping is off for it: FMVs and field-paced scenes may stall")
+            if not warn:
+                out.append("  nothing found")
+        else:
+            out.append("Suggested settings:")
+            for key, value, why in sug:
+                out.append("  %s=%s   (%s)" % (key, value, why))
         for w in warn:
             out.append("  ! " + w)
         return "\n".join(out)
@@ -369,7 +449,7 @@ def load(paths, merge=True):
             continue
         prof = Profile()
         prof.add(f, data)
-        key = prof.game if merge else f
+        key = "%s %s" % (prof.game, prof.kind) if merge else f
         if key in games:
             games[key].add(f, data)
         else:

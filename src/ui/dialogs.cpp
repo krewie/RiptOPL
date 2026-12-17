@@ -1875,9 +1875,10 @@ struct UIItem diaGSConfig[] = {
     {UI_BREAK},
 
 #ifdef GSM_PROFILE
-    // "Profile only" (gsmprofile configuration, docs/GSM-PROFILE.md): per game. The game runs at its own mode and GSM
-    // records what it asks of the GS, saved on IGR exit to mc0:/RIPTGSM/. Overrides Enable GSM while it is on.
-    {UI_LABEL, 0, 1, 1, -1, -40, 0, {.label = {"Profile only (record, change nothing)", -1}}},
+    // "Profile" (gsmprofile configuration, docs/GSM-PROFILE.md): per game. Records what the game asks of the GS, saved on
+    // IGR exit to mc0:/RIPTGSM/: with Enable GSM off the game runs at its own mode, with it on GSM applies as usual and
+    // the record also keeps GSM's output and the measured VBlank rate.
+    {UI_LABEL, 0, 1, 1, -1, -40, 0, {.label = {"Profile (record to memory card)", -1}}},
     {UI_SPACER},
     {UI_BOOL, GSMCFG_GSMPROFILE, 1, 1, -1, 0, 0, {.intvalue = {0, 0}}},
     {UI_BREAK},

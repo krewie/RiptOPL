@@ -69,6 +69,9 @@ GSMFlags: .space 24 # TRACK_ONLY (RetroAchievements cards, the in-game menu) at 
 
 .p2align 4                                          # align 16 bytes (IMPORTANT!!!)
 
+#ifdef GSM_PROFILE
+.globl GSMAdapts                                    # read by gsm_api.c's profile save: the DISPLAY values GSM sent
+#endif
 GSMAdapts:          .space 18
 
 .p2align 4                                          # align 16 bytes (IMPORTANT!!!)
@@ -159,16 +162,18 @@ Hook_SetGsCrt:
     /* RA can install this hook only to keep the GS write breakpoint alive.
        In that mode preserve the game's original SetGsCrt arguments exactly. */
     la      $t0, GSMFlags
-    lbu     $v1, TRACK_ONLY($t0)
-    beqz    $v1, Apply_GSM_SetGsCrt
-    sync.l                                          # preserve the original call's ordering
 #ifdef GSM_PROFILE
-    lbu     $v1, PROFILE($t0)                       # Profile only: record the call, then pass it on unchanged
-    beqz    $v1, Call_SetGsCrt
+    lbu     $v1, PROFILE($t0)                       # Profile: record the game's call (a0-a2 kept), with GSM on or off
+    beqz    $v1, 90f
     nop
     jal     profile_setgscrt
     nop
+    la      $t0, GSMFlags
+90:
 #endif
+    lbu     $v1, TRACK_ONLY($t0)
+    beqz    $v1, Apply_GSM_SetGsCrt
+    sync.l                                          # preserve the original call's ordering
     b       Call_SetGsCrt
     nop
 
@@ -429,12 +434,15 @@ have_some_read:                                     # Opcode is a read, so we mu
     nop
 
 #ifdef GSM_PROFILE
-    lbu     $v1, PROFILE($s2)                       # Profile only: note CSR reads, return every value unchanged
-    beqz    $v1, profile_read_off
+    lbu     $v1, PROFILE($s2)                       # Profile: note CSR reads; then GSM answers them as usual (FIELD
+    beqz    $v1, profile_read_off                   # Flipping), or, in a native run (TRACK_ONLY), the GS does unchanged
     addi    $v1, $v0, -GS_CSR
     bnez    $v1, not_wanted_reg_read
     nop
     jal     profile_csr
+    nop
+    lbu     $v1, TRACK_ONLY($s2)
+    beqz    $v1, profile_read_off
     nop
     b       not_wanted_reg_read
     nop
@@ -513,8 +521,8 @@ have_some_write:                                    # Opcode is a write, so we m
     ld      $a1, 0($a1)                             # a1 = value in rt
 
 #ifdef GSM_PROFILE
-    lbu     $v1, PROFILE($s2)                       # Profile only: record it, then the TRACK_ONLY path below
-    beqz    $v1, profile_write_off                  # writes it unchanged
+    lbu     $v1, PROFILE($s2)                       # Profile: record the game's value, then GSM's path, or in a native
+    beqz    $v1, profile_write_off                  # run the TRACK_ONLY path below, which writes it unchanged
     nop
     jal     profile_write
     nop
@@ -1322,11 +1330,14 @@ Enable_GSBreakpoint:
     li      $a1, 0x1FFFFF0F                         # RA: exclude CSR/IMR status page
  gs_trap_address_ready:
 #ifdef GSM_PROFILE
-    # Profile only (TRACK_ONLY too): trap reads as well, CSR page included, and with DXE so the reads of
-    # interrupt handlers are seen, as FIELD Flipping does.
+    # Profile in a native run (the tracker): trap reads as well, CSR page included, and with DXE so the reads of
+    # interrupt handlers are seen, as FIELD Flipping does. With GSM on, GSM's own choice stands (DXE only with
+    # FIELD Flipping), so the run shows GSM as it really runs; interrupt handlers' reads are then seen only with it.
     la      $t2, GSMFlags
     lbu     $t2, PROFILE($t2)
     beqz    $t2, gs_profile_bpc_ready
+    nop
+    beqz    $t0, gs_profile_bpc_ready               # t0 = TRACK_ONLY: 0, GSM is on
     nop
     li      $a1, TRAP_MASK
     move    $t0, $zero                              # the normal BPC choice below ...

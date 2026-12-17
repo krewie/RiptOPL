@@ -20,7 +20,8 @@ void DisableGSTracker(void);
 void DisableGSM(void);
 void setdve_576P(void);
 #ifdef GSM_PROFILE
-void EnableGSProfiler(void *record);
+int GSMProfile_Attach(void *record); // before EnableGSM / EnableGSProfiler
+void EnableGSProfiler(void);           // a native run: the tracker with the recorder
 void DisableGSProfiler(void);
 void GSMProfile_Stop(void);
 void GSMProfile_OnVblank(void);

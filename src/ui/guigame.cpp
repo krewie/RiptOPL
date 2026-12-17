@@ -131,7 +131,7 @@ static int GSMHScale;
 static int GSMVScale;
 static int GSMFIELDFix;
 #ifdef GSM_PROFILE
-static int GSMProfile; // "Profile only": $GSMProfile, always the game's own key
+static int GSMProfile; // "Profile": $GSMProfile, always the game's own key
 #endif
 // Set while the GSM page is being shown as the GLOBAL defaults page (Settings -> Display Settings),
 // where there is no game and therefore no per-game config set: the load/save legs must stay off
@@ -2130,7 +2130,7 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
     }
 
 #ifdef GSM_PROFILE
-    // "Profile only" belongs to the game whatever $GSMSource says, and stays on until it is unticked.
+    // "Profile" belongs to the game whatever $GSMSource says, and stays on until it is unticked.
     diaGetInt(diaGSConfig, GSMCFG_GSMPROFILE, &GSMProfile);
     if (GSMProfile)
         result = configSetInt(configSet, CONFIG_ITEM_GSMPROFILE, 1);

@@ -255,24 +255,33 @@ void DisableGSTracker(void)
 }
 
 #ifdef GSM_PROFILE
-/* "GSM: Profile only" (the gsmprofile configuration): the tracker above, plus the recorder in gsm_profile.S.
-   The game's GS writes and SetGsCrt calls pass through unchanged (TRACK_ONLY); PROFILE adds read trapping
-   with DXE, so CSR reads from interrupt handlers are seen too, and records each distinct value into the record
-   the launcher reserved (ee_core/include/gsm_profile.h). FIELD Flipping stays off: nothing is emulated. */
+/* "GSM: Profile" (the gsmprofile configuration): the recorder in gsm_profile.S, on top of GSM or of the tracker.
+   PROFILE adds read trapping with DXE, so CSR reads from interrupt handlers are seen too, and records each distinct
+   value the GAME writes into the record the launcher reserved (ee_core/include/gsm_profile.h). With GSM on, GSM still
+   applies its settings (the values it sends are saved apart, GSMProfile_Finish); without, the tracker passes every
+   write and SetGsCrt call on unchanged and FIELD Flipping stays off: nothing is emulated. */
 extern gsm_profile_t *GSMProfBuf;
+extern u64 GSMAdapts[2]; // gsm_engine.S: Adapted_DISPLAY1, Adapted_DISPLAY2 (then the Interlace FRAME flag)
 
-void EnableGSProfiler(void *record)
+/* Before GSM or the tracker arms its breakpoint: Enable_GSBreakpoint reads PROFILE for its BPC choice. */
+int GSMProfile_Attach(void *record)
 {
     gsm_profile_t *p = (gsm_profile_t *)record;
 
     if (p == NULL || p->magic != GSMP_MAGIC || p->version != GSMP_VERSION)
-        return; // no record from the launcher: run the game untouched
+        return 0; // no record from the launcher: nothing recorded
     p->flags |= GSMP_F_RECORDING;
     FlushCache(0); // the launcher's header and this flag to memory: from here on only the trap handler writes it
     GSMProfBuf = p;
+    GSMFlags.profile = 1;
+    return 1;
+}
+
+/* A native run (Enable GSM off): the tracker, with the recorder attached. */
+void EnableGSProfiler(void)
+{
     GSMFlags.FIELD_fix = 0;
     GSMFlags.track_only = 1;
-    GSMFlags.profile = 1;
     Install_Hook_SetGsCrt();
     Install_GSHandler();
 }
@@ -302,17 +311,82 @@ void DisableGSProfiler(void)
 extern u32 GSMProfVblanks;
 u32 GSMProfFrames[GSMP_MODE_MAX];
 
+/* The VBlank rate the console really produced, timed with the CPU's cycle counter (COP0 Count, 294.912 MHz, wraps
+   every 14.6 s: one interval never does). Intervals outside 1/100 s to 1/20 s are a missed or held VBlank (a load
+   with interrupts off), not the rate: they only reach the min and max. */
+#define GSMP_VB_SHORTEST (GSMP_EE_HZ / 100)
+#define GSMP_VB_LONGEST  (GSMP_EE_HZ / 20)
+static u32 GSMProfVbLast, GSMProfVbTimed, GSMProfVbMin = 0xFFFFFFFF, GSMProfVbMax;
+static u64 GSMProfVbCycles;
+
 void GSMProfile_OnVblank(void)
 {
     gsm_profile_t *p = GSMProfBuf;
     unsigned int cur;
+    u32 now, d;
 
     if (p == NULL)
         return;
-    GSMProfVblanks++;
+    asm volatile("mfc0 %0, $9\n" : "=r"(now));
+    if (GSMProfVblanks++ > 0) {
+        d = now - GSMProfVbLast;
+        if (d >= GSMP_VB_SHORTEST && d <= GSMP_VB_LONGEST) {
+            GSMProfVbCycles += d;
+            GSMProfVbTimed++;
+        }
+        if (d < GSMProfVbMin)
+            GSMProfVbMin = d;
+        if (d > GSMProfVbMax)
+            GSMProfVbMax = d;
+    }
+    GSMProfVbLast = now;
     cur = ((volatile gsm_profile_t *)UNCACHED_SEG(p))->cur_mode;
     if (cur > 0 && cur <= GSMP_MODE_MAX)
         GSMProfFrames[cur - 1]++;
+}
+
+/* On IGR exit, with the trap off (gsm_profile.c, before the record is copied to the IOP): what was kept apart from the
+   record goes into it, past the cache. With GSM on, also what GSM was set to send: its target registers and the
+   SetGsCrt it makes in the game's place. */
+void GSMProfile_Finish(gsm_profile_t *p)
+{
+    volatile gsm_profile_t *u = (volatile gsm_profile_t *)UNCACHED_SEG(p);
+    int i;
+
+    FlushCache(0); // whatever the cache holds of the record to memory first, so the writes below are the last word
+    u->vblanks = GSMProfVblanks;
+    for (i = 0; i < GSMP_MODE_MAX; i++)
+        u->mode[i].frames = GSMProfFrames[i];
+    u->vb_cycles = GSMProfVbCycles;
+    u->vb_timed = GSMProfVbTimed;
+    u->vb_min = GSMProfVblanks > 1 ? GSMProfVbMin : 0;
+    u->vb_max = GSMProfVbMax;
+    if (u->gsm_applied) {
+        // GSMDestGSRegs, in the order gsm_profile.h lists
+        u->out_regs[0] = GSMDestGSRegs.pmode;
+        u->out_regs[1] = GSMDestGSRegs.smode1;
+        u->out_regs[2] = GSMDestGSRegs.smode2;
+        u->out_regs[3] = GSMDestGSRegs.srfsh;
+        u->out_regs[4] = GSMDestGSRegs.synch1;
+        u->out_regs[5] = GSMDestGSRegs.synch2;
+        u->out_regs[6] = GSMDestGSRegs.syncv;
+        u->out_regs[7] = GSMDestGSRegs.dispfb1;
+        u->out_regs[8] = GSMDestGSRegs.display1;
+        u->out_regs[9] = GSMDestGSRegs.dispfb2;
+        u->out_regs[10] = GSMDestGSRegs.display2;
+        // DISPLAY as GSM really sent it: adapted to the game's last write (GSMAdapts), unless DISPLAY_fix is off
+        if (GSMFlags.DISPLAY_fix) {
+            if (GSMAdapts[0])
+                u->out_regs[8] = GSMAdapts[0];
+            if (GSMAdapts[1])
+                u->out_regs[10] = GSMAdapts[1];
+        }
+        u->out_interlace = GSMDestSetGsCrt.interlace;
+        u->out_mode = GSMDestSetGsCrt.mode;
+        u->out_ffmd = GSMDestSetGsCrt.ffmd;
+    }
+    u->flags |= GSMP_F_SAVED | (GSMProfVblanks ? GSMP_F_VBLANK : 0);
+    asm volatile("sync.l");
 }
 
 #endif

@@ -4,7 +4,7 @@
   ee_core loads this once, after the IGR IOP reboot, with ROM SIO2MAN and MCMAN already loaded. argv[1] is the
   IOP address (eight hex digits) where ee_core copied the 1 KB profile record (ee_core/include/gsm_profile.h).
   It writes the record unchanged to the file the launcher chose at launch (save_slot, save_run:
-  mcN:/RIPTGSM/<game ID>_<n>.BIN), and does nothing else: one open, one write, one close, as freezediag.irx does.
+  mcN:/RIPTGSM/<game ID>_<tag>_<n>.BIN), and does nothing else: one open, one write, one close, as freezediag.irx does.
   Creating the folder and finding a free number happen in the launcher, with its own card stack; done here, with
   the ROM card driver, the IGR exit hung (FFX). tools/gsm_profile.py decodes the files on a PC.
 */
@@ -38,7 +38,7 @@ static unsigned int parse_hex8(const char *s)
 int _start(int argc, char *argv[])
 {
     const gsm_profile_t *p;
-    char path[40];
+    char path[48];
     int fd;
 
     if (argc < 2 || argv[1] == NULL)
@@ -49,7 +49,7 @@ int _start(int argc, char *argv[])
     if (p->save_slot < 1 || p->save_slot > 2 || p->save_run < 1 || p->save_run > GSMP_RUNS)
         return MODULE_NO_RESIDENT_END; // the launcher found no card with room for the folder
 
-    gsmp_card_path(path, p->save_slot - 1, p->game_id, p->save_run);
+    gsmp_card_path(path, p->save_slot - 1, p->game_id, p->save_tag, p->save_run);
     fd = open(path, O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0)
         return MODULE_NO_RESIDENT_END;

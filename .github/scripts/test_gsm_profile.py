@@ -44,7 +44,11 @@ for name, st in (("CRT", gp.CRT_ENTRY), ("MODE", gp.MODE_ENTRY), ("SITE", gp.SIT
                  ("CSR", gp.CSR_ENTRY)):
     check(D["GSMP_%s_SIZE" % name] == st.size, "entry size " + name)
 check(gp.HEADER.size == D["GSMP_CRT"], "the header ends where the SetGsCrt table starts")
-check(D["GSMP_CSR"] + gp.CSR_MAX * gp.CSR_ENTRY.size == gp.BYTES, "the CSR table ends the record")
+check(D["GSMP_CSR"] + gp.CSR_MAX * gp.CSR_ENTRY.size == D["GSMP_OUT"] == gp.OUT, "the output block follows the CSR table")
+check(gp.OUT + gp.OUT_BLOCK.size == 0x474 and D["GSMP_O_VB_MAX"] + 4 == 0x474, "output block layout")
+check(D["GSMP_O_CRT"] == gp.OUT + 88 and D["GSMP_O_VB_CYCLES"] == gp.OUT + 96, "output block offsets")
+check(D["GSMP_H_GSM_APPLIED"] == 0x53 and D["GSMP_H_SAVE_TAG"] == 0x54, "run kind and tag in the header")
+check(gp.SIZES[1] == 1024 and gp.SIZES[2] == gp.BYTES, "version 1 files still read")
 check(D["GSMP_MODE"] % 16 == 0 and D["GSMP_VALUE"] % 16 == 0 and D["GSMP_MODE_SIZE"] % 8 == 0,
       "64-bit fields are 8-byte aligned for ld/sd in gsm_profile.S")
 
@@ -117,8 +121,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for n, r in ((1, run1), (2, run2)):
         (Path(tmp) / ("SLPM_650.98_%d.BIN" % n)).write_bytes(bytes(r.b))
     games = gp.load([tmp])
-    check(list(games) == ["SLPM_650.98"], "a game's runs merge into one profile")
-    prof = games["SLPM_650.98"]
+    check(list(games) == ["SLPM_650.98 NAT"], "a game's runs merge into one profile")
+    prof = games["SLPM_650.98 NAT"]
     sh2fit = {f[0]: f for f in prof.fit()}
     check(sh2fit["720p"][5] == 448 and sh2fit["720p"][2] == 1 and sh2fit["1080p"][5] == 896,
           "SH2's DH 895 fits as 448 lines: 1x at 720p, 2x (896) at 1080")
@@ -196,7 +200,7 @@ ffx.site(4, 0x00088690, 14, gp.CTX_USER, 7)
 with tempfile.TemporaryDirectory() as tmp:
     (Path(tmp) / "SLPS_250.88_1.BIN").write_bytes(bytes(ffx.b))
     (Path(tmp) / "SLPS_250.88_2.BIN").write_bytes(b"")  # created at launch, never filled: skipped
-    prof = gp.load([tmp])["SLPS_250.88"]
+    prof = gp.load([tmp])["SLPS_250.88 NAT"]
     modes = prof.ranked_modes()
     check(len(modes) == 1 and modes[0]["frames"] == 1469 and modes[0]["pmodes"] == [0x0066, 0x8067],
           "PMODE's blending bits do not split one picture; the zero DISPLAY is left out")
@@ -211,8 +215,40 @@ with tempfile.TemporaryDirectory() as tmp:
     check("RiptOPL" in prof.report() and "00088690 BGCOLOR  RiptOPL" in prof.report(), "ee_core addresses are RiptOPL's")
     ffx.put("<I", D["GSMP_V_COUNT"], 6, D["GSMP_VALUE"])  # two SYNCH1 writes more than the kernel made
     (Path(tmp) / "SLPS_250.88_1.BIN").write_bytes(bytes(ffx.b))
-    sug, warn = gp.load([tmp])["SLPS_250.88"].suggestions()
+    sug, warn = gp.load([tmp])["SLPS_250.88 NAT"].suggestions()
     check(any("timing (SYNCH1)" in w for w in warn), "timing writes beyond the kernel's are the game's")
+
+# -- a GSM run (version 2): FFX at 480p, GSM's output kept, VBlanks timed --
+gsm = Rec("SLPS_250.88")
+gsm.put("<I", "GSMP_H_VBLANKS", 1800)
+gsm.put("<B", "GSMP_H_GSM_APPLIED", 1)
+gsm.b[D["GSMP_H_SAVE_TAG"]:D["GSMP_H_SAVE_TAG"] + 4] = b"480P"
+gsm.put("<B", "GSMP_H_GSM_FIELDFIX", 0)
+gsm.mode(0, 0x8067, 0x1, FFX, 3600, 1800, 0, 0x0011FCD8)
+gsm.csr(0, 0x002D3AE4, 6, gp.CTX_USER, 1700)
+out_display = 0x001DF59F0101D2E0  # some 480p DISPLAY2
+struct.pack_into("<Q", gsm.b, D["GSMP_O_REGS"] + 8 * 10, out_display)
+struct.pack_into("<3h", gsm.b, D["GSMP_O_CRT"], 0, 0x50, 1)
+frame = round(gp.EE_HZ / 59.94)
+struct.pack_into("<QIII", gsm.b, D["GSMP_O_VB_CYCLES"], frame * 1799, 1799, frame - 50, frame * 3)
+with tempfile.TemporaryDirectory() as tmp:
+    (Path(tmp) / "SLPS_250.88_480P_1.BIN").write_bytes(bytes(gsm.b))
+    (Path(tmp) / "SLPS_250.88_NAT_1.BIN").write_bytes(bytes(ffx.b))
+    games = gp.load([tmp])
+    check(sorted(games) == ["SLPS_250.88 480P", "SLPS_250.88 NAT"], "native and GSM runs are reported apart")
+    prof = games["SLPS_250.88 480P"]
+    check(prof.applied and prof.out["mode"] == 0x50 and prof.out["regs"]["DISPLAY2"] == out_display, "GSM's output read")
+    check(abs(prof.measured_hz() - 59.94) < 0.01, "VBlank rate measured")
+    text = prof.report()
+    check("as expected (59.94)" in text and "GSM output" in text and "480p" in text, "output section and rate check")
+    check("FIELD Flipping is off" in text and "Suggested settings" not in text, "a GSM run gets checks, not suggestions")
+    struct.pack_into("<Q", gsm.b, D["GSMP_O_VB_CYCLES"], round(gp.EE_HZ / 50.0) * 1799)
+    (Path(tmp) / "SLPS_250.88_480P_1.BIN").write_bytes(bytes(gsm.b))
+    check("not running the timing" in gp.load([tmp])["SLPS_250.88 480P"].report(), "a wrong rate is flagged")
+    v1 = bytearray(ffx.b[:1024])
+    struct.pack_into("<HH", v1, 4, 1, 1024)
+    (Path(tmp) / "SLPS_250.88_1.BIN").write_bytes(bytes(v1))
+    check(len(gp.load([tmp])["SLPS_250.88 NAT"].files) == 2, "a version 1 file joins the native runs")
 
 irx = read("modules/iopcore/gsmprof/gsmprof.c")
 check("O_WRONLY | O_CREAT | O_TRUNC" in irx and "gsmp_card_path" in irx, "writer path and flags")

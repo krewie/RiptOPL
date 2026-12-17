@@ -34,7 +34,7 @@ static int gGSMHScale;
 static int gGSMVScale;
 static int gGSMFIELDFix; // Enables/disables the FIELD flipping emulation option. 0 for Off, 1 for On.
 #ifdef GSM_PROFILE
-static int gGSMProfile; // "Profile only" (gsmprofile configuration): $GSMProfile of the game's own config
+static int gGSMProfile; // "Profile" (gsmprofile configuration): $GSMProfile of the game's own config
 #endif
 
 void InitGSMConfig(config_set_t *configSet)
@@ -121,26 +121,52 @@ int GetGSMProfile(void)
     return gGSMProfile;
 }
 
-/* The card file the record will go to on IGR exit: mc0 first, then mc1; the first free number from 1 to GSMP_RUNS
-   (all taken: GSMP_RUNS again). Chosen here, with the launcher's card stack, so that gsmprof.irx in the IGR only opens
-   and writes, as the freeze report writer does: folder creation and the numbering there hung the exit (FFX). */
+/* The file name's tag: NAT for a native run, else GSM's output mode, by the SetGsCrt mode GSM makes in the game's
+   place (the GS mode numbers of gsKit / the BIOS; 0x54 is GSM's own 1080p). */
+static const char *GSMProfileTag(int applied, int mode)
+{
+    if (!applied)
+        return "NAT";
+    switch (mode) {
+        case 0x02:
+            return "NTSC";
+        case 0x03:
+            return "PAL";
+        case 0x50:
+            return "480P";
+        case 0x51:
+            return "1080I";
+        case 0x52:
+            return "720P";
+        case 0x53:
+            return "576P";
+        case 0x54:
+            return "1080P";
+        default:
+            return "VGA"; // 0x1A-0x3B: the VGA modes
+    }
+}
+
+/* The card file the record will go to on IGR exit: mc0 first, then mc1; for its tag, the first free number from 1 to
+   GSMP_RUNS (all taken: GSMP_RUNS again). Chosen here, with the launcher's card stack, so that gsmprof.irx in the IGR only
+   opens and writes, as the freeze report writer does: folder creation and the numbering there hung the exit (FFX). */
 static void GSMProfilePickCard(gsm_profile_t *p)
 {
-    char path[40];
+    char path[48];
     int slot, run, fd;
 
     for (slot = 0; slot < 2; slot++) {
-        gsmp_card_path(path, slot, p->game_id, 1);
+        gsmp_card_path(path, slot, p->game_id, p->save_tag, 1);
         path[12] = '\0'; // "mcN:/RIPTGSM"
         mkdir(path, 0777); // fails harmlessly when it is there already
         for (run = 1; run < GSMP_RUNS; run++) {
-            gsmp_card_path(path, slot, p->game_id, run);
+            gsmp_card_path(path, slot, p->game_id, p->save_tag, run);
             if ((fd = open(path, O_RDONLY)) < 0)
                 break;
             close(fd);
         }
         // The folder must exist now, or the IGR's open fails: check by creating the file this run will replace.
-        gsmp_card_path(path, slot, p->game_id, run);
+        gsmp_card_path(path, slot, p->game_id, p->save_tag, run);
         if ((fd = open(path, O_WRONLY | O_CREAT | O_TRUNC)) >= 0) {
             close(fd);
             p->save_slot = (u8)(slot + 1);
@@ -152,7 +178,7 @@ static void GSMProfilePickCard(gsm_profile_t *p)
     LOG("GSM profile file: no memory card to save to\n");
 }
 
-void GSMProfileHeader(void *at, const char *startup, unsigned int compat, int pickCard)
+void GSMProfileHeader(void *at, const char *startup, unsigned int compat)
 {
     gsm_profile_t *p = (gsm_profile_t *)at;
     int fd;
@@ -169,7 +195,7 @@ void GSMProfileHeader(void *at, const char *startup, unsigned int compat, int pi
     }
     p->gs_csr = (u32) * (volatile u64 *)0x12001000; // REV (bits 16-23) and ID (24-31) name the GS
     p->compat = compat;
-    // The game's GSM settings as stored: profiling does not apply them, the PC script shows them beside the result.
+    // The game's GSM settings as stored; gsm_applied (GSMProfileFinish) says whether this launch applies them.
     p->gsm_enabled = (u8)gEnableGSM;
     p->gsm_vmode = (u8)gGSMVMode;
     p->gsm_hscale = (u8)gGSMHScale;
@@ -177,6 +203,15 @@ void GSMProfileHeader(void *at, const char *startup, unsigned int compat, int pi
     p->gsm_xoff = (s16)gGSMXOffset;
     p->gsm_yoff = (s16)gGSMYOffset;
     p->gsm_fieldfix = (u8)gGSMFIELDFix;
+}
+
+/* Once the launch knows whether GSM runs (config->EnableGSMOp) and in which mode: the run's kind, its tag and its card file. */
+void GSMProfileFinish(void *at, int applied, int mode, int pickCard)
+{
+    gsm_profile_t *p = (gsm_profile_t *)at;
+
+    p->gsm_applied = applied ? 1 : 0;
+    snprintf(p->save_tag, sizeof(p->save_tag), "%s", GSMProfileTag(applied, mode));
     if (pickCard)
         GSMProfilePickCard(p);
 }

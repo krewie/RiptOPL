@@ -66,6 +66,9 @@ profile_write:
     or      $t5, $t5, $t6                           # t5 = register: 0-15 privileged page, 16-31 CSR page
 
     # -- the write place (code address, register) --
+    addiu   $t6, $zero, 14                          # BGCOLOR: only RiptOPL's Debug Colors write it, and they would
+    beq     $t5, $t6, pw_site_done                  # fill the table the game's places need
+    nop
     addiu   $t6, $s5, GSMP_SITE
     addiu   $t7, $zero, GSMP_SITE_MAX
 pw_site_loop:

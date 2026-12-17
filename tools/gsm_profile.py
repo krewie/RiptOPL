@@ -81,8 +81,9 @@ def status_text(status):
     """COP0 Status bits 0-15 as the trap saw them (0 in records from before they were kept)."""
     if not status:
         return ""
-    return "  [Status %04X: EXL %d ERL %d KSU %d IE %d]" % (status, status >> 1 & 1, status >> 2 & 1, status >> 3 & 3,
-                                                            status & 1)
+    return "  [Status %04X: EXL %d ERL %d KSU %d IE %d%s]" % (
+        status, status >> 1 & 1, status >> 2 & 1, status >> 3 & 3, status & 1,
+        ", interrupts off" if not status & 1 else "")
 
 
 def where(pc, ctx):
@@ -267,17 +268,14 @@ class Profile:
         if byte_reads:
             warn.append("byte reads of CSR at %s: FIELD Flipping cannot change those, a patch is needed" %
                         ", ".join("%08X" % pc for pc, _ in byte_reads))
-        # Timing registers the GAME wrote: the kernel's SetGsCrt writes them too, on every call. The write places say
-        # how many writes were the kernel's; any more than that were the game's (or RiptOPL's, which writes none).
-        timing = ("SYNCH1", "SYNCH2", "SYNCV", "SRFSH")
-        raster = []
-        for name in timing:
-            total = sum(c for (reg, _), c in self.values.items() if REGS[reg] == name)
-            kernel = sum(e["count"] for (pc, reg), e in self.sites.items() if REGS[reg & 31] == name and owner(pc) == "kernel")
-            if total > kernel:
-                raster.append(name)
+        # Timing registers the GAME wrote, by the write places: the kernel's SetGsCrt writes them on every call (also the
+        # one GSM makes in the game's place), and those are not the game's.
+        timing = ("SYNCH1", "SYNCH2", "SYNCV", "SRFSH", "SMODE1")
+        raster = sorted({REGS[reg & 31] for (pc, reg) in self.sites if REGS[reg & 31] in timing and owner(pc) == "game"})
         if raster:
             warn.append("the game programs its own timing (%s): GSM may fight it" % ", ".join(raster))
+        elif self.overflow & 0x04 and any(REGS[reg] in timing for reg, _ in self.values):
+            warn.append("the write places table is full: whether the game writes timing registers itself is unknown")
         if len(modes) > 1:
             warn.append("%d modes on screen (%s): one GSM setting must cover them all" % (
                 len(modes), ", ".join("%d wide, DH+1 %d, SMODE2 0x%X" % (m["geo"]["width"], m["height"], m["smode2"])
@@ -338,11 +336,17 @@ class Profile:
         out = ["", "GSM output (what GSM set the GS to send):"]
         out.append("  SetGsCrt in the game's place: interlace=%d mode=0x%02X (%s) ffmd=%d" % (
             o["interlace"], o["mode"] & 0xFFFF, GS_MODES.get(o["mode"], "?"), o["ffmd"]))
-        for name in ("DISPLAY1", "DISPLAY2"):
+        # Which read circuits the game turns on (its PMODE EN1, EN2): GSM's DISPLAY of an unused circuit stays its
+        # template, never adapted, and is not on screen
+        pmodes = [p for m in self.main_modes() for p in m["pmodes"]]
+        used = {1: any(p & 1 for p in pmodes), 2: any(p & 2 for p in pmodes)} if pmodes else {1: True, 2: True}
+        for circuit, name in ((1, "DISPLAY1"), (2, "DISPLAY2")):
             if regs[name]:
                 g = display(regs[name])
-                out.append("  %s 0x%016X: DX %d DY %d MAGH %d MAGV %d DW %d DH %d (%d VCK x %d lines on screen)" % (
-                    name, regs[name], g["DX"], g["DY"], g["MAGH"], g["MAGV"], g["DW"], g["DH"], g["DW"] + 1, g["DH"] + 1))
+                out.append("  %s 0x%016X: DX %d DY %d MAGH %d MAGV %d DW %d DH %d (%s)" % (
+                    name, regs[name], g["DX"], g["DY"], g["MAGH"], g["MAGV"], g["DW"], g["DH"],
+                    "%d VCK x %d lines on screen" % (g["DW"] + 1, g["DH"] + 1) if used[circuit] else
+                    "circuit %d is off in the game's PMODE: GSM's template, not on screen" % circuit))
         for name in ("SMODE2", "SYNCV", "SMODE1", "SYNCH1", "SYNCH2", "SRFSH", "PMODE"):
             if regs[name]:
                 out.append("  %-8s 0x%016X" % (name, regs[name]))

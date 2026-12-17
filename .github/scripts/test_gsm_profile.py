@@ -213,10 +213,15 @@ with tempfile.TemporaryDirectory() as tmp:
     check(not any("modes on screen" in w for w in warn), "one picture, no multi-mode warning")
     check(any("Debug Colors" in w for w in warn), "ee_core's BGCOLOR writes are named")
     check("RiptOPL" in prof.report() and "00088690 BGCOLOR  RiptOPL" in prof.report(), "ee_core addresses are RiptOPL's")
-    ffx.put("<I", D["GSMP_V_COUNT"], 6, D["GSMP_VALUE"])  # two SYNCH1 writes more than the kernel made
+    ffx.put("<I", D["GSMP_V_COUNT"], 6, D["GSMP_VALUE"])  # more SYNCH1 writes than the kernel's places counted ...
     (Path(tmp) / "SLPS_250.88_1.BIN").write_bytes(bytes(ffx.b))
     sug, warn = gp.load([tmp])["SLPS_250.88 NAT"].suggestions()
-    check(any("timing (SYNCH1)" in w for w in warn), "timing writes beyond the kernel's are the game's")
+    check(not any("timing" in w for w in warn), "... is no warning: GSM's own SetGsCrt makes the kernel write more")
+    ffx.site(5, 0x00123450, 4, gp.CTX_USER, 2)  # a game place writing SYNCH1
+    (Path(tmp) / "SLPS_250.88_1.BIN").write_bytes(bytes(ffx.b))
+    sug, warn = gp.load([tmp])["SLPS_250.88 NAT"].suggestions()
+    check(any("timing (SYNCH1)" in w for w in warn), "timing written from the game's code is the game's")
+    ffx.site(5, 0, 0, 0, 0)
 
 # -- a GSM run (version 2): FFX at 480p, GSM's output kept, VBlanks timed --
 gsm = Rec("SLPS_250.88")
@@ -250,6 +255,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (Path(tmp) / "SLPS_250.88_1.BIN").write_bytes(bytes(v1))
     check(len(gp.load([tmp])["SLPS_250.88 NAT"].files) == 2, "a version 1 file joins the native runs")
 
+check("beq     $t5, $t6, pw_site_done" in read("ee_core/src/gsm_profile.S"), "BGCOLOR (Debug Colors) takes no write place")
 irx = read("modules/iopcore/gsmprof/gsmprof.c")
 check("O_WRONLY | O_CREAT | O_TRUNC" in irx and "gsmp_card_path" in irx, "writer path and flags")
 check("mkdir" not in irx and "O_RDONLY" not in irx, "the IGR writer only opens and writes (the launcher picks the file)")

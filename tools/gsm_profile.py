@@ -257,6 +257,30 @@ class Profile:
             warn.append("no frame counts: IGR's VBlank handler never ran (the game never opened the pad?)")
         return sug, warn
 
+    # Output modes GSM offers and the room each gives: width in VCK (the GS's video clock, which MAGH repeats each
+    # pixel for), height in lines. GSM scales by whole numbers only (H-Mag / V-Mag), so a 512-pixel picture is 1024 VCK at
+    # 2x: 2x fits 480p (1440) and 720p (1280), 3x only 1080 (1920).
+    TARGETS = (("480p", 1440, 480), ("720p", 1280, 720), ("1080i", 1920, 1080), ("1080p", 1920, 1080))
+
+    def fit(self):
+        """For the main picture, the whole-number scales GSM can use at each output, and what is lost or left over.
+        Geometry only: whether a game and console run a mode at all is a hardware test."""
+        modes = self.main_modes()
+        if not modes or not modes[0]["geo"]["width"]:
+            return []
+        m = modes[0]
+        width = m["geo"]["width"]
+        lines = m["height"]
+        if m["interlaced"] and lines > (512 if self.ntsc() else 600):
+            lines //= 2  # SH2's way of counting (DH 895 for 448): what GSM's DH 447 fix shows
+        out = []
+        for name, vck, tv_lines in self.TARGETS:
+            h = max(1, vck // width)
+            v = max(1, tv_lines // lines)
+            crop = lines * (v + 1) - tv_lines  # what one step taller would cut
+            out.append((name, h, v, width * h, vck, lines * v, tv_lines, crop))
+        return out
+
     def report(self):
         h, out = self.header, []
         out.append("== %s  (%d run%s: %s)" % (self.game, len(self.files), "" if len(self.files) == 1 else "s",
@@ -310,6 +334,14 @@ class Profile:
         out.append("GS write places:")
         for (pc, reg), e in sorted(self.sites.items(), key=lambda kv: -kv[1]["count"]):
             out.append("  %08X %-8s %-16s x%d" % (pc, REGS[reg & 31], where(pc, e["ctx"]), e["count"]))
+        fits = self.fit()
+        if fits:
+            out.append("")
+            out.append("Output fit for the main picture (geometry only; whether a mode runs is a hardware test):")
+            for name, h, v, w, vck, l, tv, crop in fits:
+                out.append("  %-6s H %dx V %dx: %4d of %4d wide (%3.0f%%), %4d of %4d lines (%3.0f%%)%s" % (
+                    name, h, v, w, vck, 100.0 * w / vck, l, tv, 100.0 * l / tv,
+                    "; %dx tall would cut %d lines" % (v + 1, crop) if crop > 0 else ""))
         sug, warn = self.suggestions()
         out.append("")
         out.append("Suggested settings:")

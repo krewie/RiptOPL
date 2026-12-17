@@ -119,6 +119,9 @@ with tempfile.TemporaryDirectory() as tmp:
     games = gp.load([tmp])
     check(list(games) == ["SLPM_650.98"], "a game's runs merge into one profile")
     prof = games["SLPM_650.98"]
+    sh2fit = {f[0]: f for f in prof.fit()}
+    check(sh2fit["720p"][5] == 448 and sh2fit["720p"][2] == 1 and sh2fit["1080p"][5] == 896,
+          "SH2's DH 895 fits as 448 lines: 1x at 720p, 2x (896) at 1080")
     check(len(prof.files) == 2 and prof.vblanks == 42000, "frames add up over runs")
     modes = prof.ranked_modes()
     check(modes[0]["shown"] == SH2_GAME and modes[0]["frames"] == 39900, "the gameplay mode leads, frames merged")
@@ -197,6 +200,9 @@ with tempfile.TemporaryDirectory() as tmp:
     modes = prof.ranked_modes()
     check(len(modes) == 1 and modes[0]["frames"] == 1469 and modes[0]["pmodes"] == [0x0066, 0x8067],
           "PMODE's blending bits do not split one picture; the zero DISPLAY is left out")
+    fit = {f[0]: f for f in prof.fit()}
+    check(fit["720p"][1:3] == (2, 1) and fit["1080p"][1:3] == (3, 2) and fit["480p"][5] == 416,
+          "output fit: 512x416 is 2x1 at 720p, 3x2 at 1080")
     check(prof.blank_frames() == 337 and "no picture yet" in prof.report(), "frames with no picture are counted apart")
     sug, warn = prof.suggestions()
     check(not any("timing" in w for w in warn), "the kernel's SetGsCrt timing writes are not the game's")

@@ -96,6 +96,7 @@
 #define GSMP_S_PC      0 /* u32, 0: entry free */
 #define GSMP_S_REG     4 /* u8, (offset >> 4) & 15, plus 16 for the 0x12001000 page (16 = CSR, 17 = IMR) */
 #define GSMP_S_CTX     5 /* u8, GSMP_CTX_* */
+#define GSMP_S_STATUS  6 /* u16, COP0 Status bits 0-15 inside the trap at the first write (ERL is the trap's; EXL, KSU, IE the code's) */
 #define GSMP_S_COUNT   8 /* u32 */
 
 /* Other register values: 16 bytes each */
@@ -111,6 +112,7 @@
 #define GSMP_R_PC       0  /* u32, 0: entry free */
 #define GSMP_R_WIDTH    4  /* u8, load kind: 0 lb, 1 lbu, 2 lh, 3 lhu, 4 lw/lwl/lwr, 5 lwu, 6 ld/ldl/ldr, 7 lq */
 #define GSMP_R_CTX      5  /* u8, GSMP_CTX_* */
+#define GSMP_R_STATUS   6  /* u16, as GSMP_S_STATUS, at the first read */
 #define GSMP_R_COUNT    8  /* u32 */
 #define GSMP_R_FIRST_VB 12 /* u32 */
 
@@ -136,7 +138,7 @@ typedef struct
 {
     u32 pc;
     u8 reg, ctx;
-    u16 pad;
+    u16 status;
     u32 count;
 } gsmp_site_t;
 
@@ -151,7 +153,7 @@ typedef struct
 {
     u32 pc;
     u8 width, ctx;
-    u16 pad;
+    u16 status;
     u32 count, first_vblank;
 } gsmp_csr_t;
 
@@ -192,6 +194,7 @@ GSMP_CHECK_AT(9, offsetof(gsm_profile_t, site) == GSMP_SITE && sizeof(gsmp_site_
 GSMP_CHECK_AT(10, offsetof(gsm_profile_t, value) == GSMP_VALUE && sizeof(gsmp_value_t) == GSMP_VALUE_SIZE);
 GSMP_CHECK_AT(11, offsetof(gsm_profile_t, csr) == GSMP_CSR && sizeof(gsmp_csr_t) == GSMP_CSR_SIZE);
 GSMP_CHECK_AT(12, offsetof(gsmp_mode_t, frames) == GSMP_M_FRAMES && offsetof(gsmp_mode_t, pc) == GSMP_M_PC);
+GSMP_CHECK_AT(15, offsetof(gsmp_site_t, status) == GSMP_S_STATUS && offsetof(gsmp_csr_t, status) == GSMP_R_STATUS);
 GSMP_CHECK_AT(14, offsetof(gsm_profile_t, save_slot) == GSMP_H_SAVE_SLOT && offsetof(gsm_profile_t, save_run) == GSMP_H_SAVE_RUN);
 GSMP_CHECK_AT(13, offsetof(gsmp_mode_t, smode2) == GSMP_M_SMODE2 && offsetof(gsmp_csr_t, first_vblank) == GSMP_R_FIRST_VB);
 #undef GSMP_CHECK

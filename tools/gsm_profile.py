@@ -63,6 +63,14 @@ def owner(pc):
     return "game"
 
 
+def status_text(status):
+    """COP0 Status bits 0-15 as the trap saw them (0 in records from before they were kept)."""
+    if not status:
+        return ""
+    return "  [Status %04X: EXL %d ERL %d KSU %d IE %d]" % (status, status >> 1 & 1, status >> 2 & 1, status >> 3 & 3,
+                                                            status & 1)
+
+
 def where(pc, ctx):
     o = owner(pc)
     return o if o != "game" else ("game, interrupt" if ctx & CTX_IRQ else "game")
@@ -131,9 +139,9 @@ class Profile:
                 e["writes"] += writes
                 e["frames"] += frames
         for i in range(SITE_MAX):
-            pc, reg, ctx, _, count = SITE_ENTRY.unpack_from(data, SITE + 12 * i)
+            pc, reg, ctx, status, count = SITE_ENTRY.unpack_from(data, SITE + 12 * i)
             if pc:
-                e = self.sites.setdefault((pc, reg), {"count": 0, "ctx": 0})
+                e = self.sites.setdefault((pc, reg), {"count": 0, "ctx": 0, "status": status})
                 e["count"] += count
                 e["ctx"] |= ctx
         for i in range(VALUE_MAX):
@@ -141,9 +149,10 @@ class Profile:
             if count:
                 self.values[(reg, value)] = self.values.get((reg, value), 0) + count
         for i in range(CSR_MAX):
-            pc, width, ctx, _, count, first_vb = CSR_ENTRY.unpack_from(data, CSR + 16 * i)
+            pc, width, ctx, status, count, first_vb = CSR_ENTRY.unpack_from(data, CSR + 16 * i)
             if pc:
-                e = self.csr.setdefault((pc, width), {"count": 0, "ctx": 0, "first_vb": base_vb + first_vb})
+                e = self.csr.setdefault((pc, width), {"count": 0, "ctx": 0, "first_vb": base_vb + first_vb,
+                                                      "status": status})
                 e["count"] += count
                 e["ctx"] |= ctx
 
@@ -295,8 +304,8 @@ class Profile:
         if not self.csr:
             out.append("  none")
         for (pc, width), e in sorted(self.csr.items(), key=lambda kv: -kv[1]["count"]):
-            out.append("  %08X %-16s %-16s x%d, first at %.1f s" % (pc, LOADS[width & 7], where(pc, e["ctx"]), e["count"],
-                                                                   self.seconds(e["first_vb"])))
+            out.append("  %08X %-16s %-16s x%d, first at %.1f s%s" % (pc, LOADS[width & 7], where(pc, e["ctx"]), e["count"],
+                                                                     self.seconds(e["first_vb"]), status_text(e["status"])))
         out.append("")
         out.append("GS write places:")
         for (pc, reg), e in sorted(self.sites.items(), key=lambda kv: -kv[1]["count"]):

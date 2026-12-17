@@ -96,6 +96,8 @@ pw_site_new:
     sw      $t3, GSMP_S_PC($t6)
     sb      $t5, GSMP_S_REG($t6)
     sb      $t4, GSMP_S_CTX($t6)
+    mfc0    $t8, $12                                # Status as the trap sees it: the raw evidence behind ctx
+    sh      $t8, GSMP_S_STATUS($t6)
     addiu   $t8, $zero, 1
     sw      $t8, GSMP_S_COUNT($t6)
 pw_site_done:
@@ -268,6 +270,8 @@ pc_new:
     sw      $t3, GSMP_R_PC($t6)
     sb      $k0, GSMP_R_WIDTH($t6)
     sb      $t4, GSMP_R_CTX($t6)
+    mfc0    $t9, $12                                # Status as the trap sees it
+    sh      $t9, GSMP_R_STATUS($t6)
     addiu   $t9, $zero, 1
     sw      $t9, GSMP_R_COUNT($t6)
     lw      $t9, GSMProfVblanks

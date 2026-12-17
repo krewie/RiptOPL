@@ -44,6 +44,8 @@ void GSMProfile_Write(void)
     u->flags |= GSMP_F_SAVED | (GSMProfVblanks ? GSMP_F_VBLANK : 0);
     asm volatile("sync.l");
 
+    if (EnableDebug)
+        DBGCOL(0xFF0080, GSMPROF, "Loading the memory card drivers");
     LoadModule("rom0:SIO2MAN", 0, NULL);
     LoadModule("rom0:MCMAN", 0, NULL);
 
@@ -54,10 +56,14 @@ void GSMProfile_Write(void)
         for (i = 0; i < 8; i++)
             arg[i] = hex[((u32)iop >> (28 - 4 * i)) & 0xF];
         arg[8] = '\0';
+        if (EnableDebug)
+            DBGCOL(0xFFFF00, GSMPROF, "Writing the profile file");
         LoadOPLModule(OPL_MODULE_ID_GSMPROF, 0, sizeof(arg), arg);
         SifFreeIopHeap(iop);
     }
 
+    if (EnableDebug)
+        DBGCOL(0x004080, GSMPROF, "Rebooting the IOP after the save");
     SifExitIopHeap();
     LoadFileExit();
     SifExitRpc();

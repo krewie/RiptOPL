@@ -181,6 +181,7 @@ ffx.mode(0, 0x8067, 0x1, FFX, 1396, 1103, 366, 0x0011FCD8)
 ffx.mode(1, 0x0066, 0x1, FFX, 4, 366, 0, 0x002D9A50)
 ffx.mode(2, 0x0066, 0x1, FFX, 1395, 0, 366, 0x002D9A20)
 ffx.mode(3, 0x0066, 0x1, 0, 2, 0, 0, 0x002D9A20)
+ffx.mode(4, 0x0000, 0x3, 0, 2, 337, 0, 0x8000C1DC)  # SH2-like: frames before the first mode, DISPLAY 0
 ffx.csr(0, 0x002D3AE4, 6, gp.CTX_USER, 1402)
 for i, (pc, reg) in enumerate(((0x8000C18C, 4), (0x8000C1A0, 5), (0x8000C1D0, 6), (0x8000C200, 3))):
     ffx.site(i, pc, reg, gp.CTX_KERNEL, 4)
@@ -195,7 +196,8 @@ with tempfile.TemporaryDirectory() as tmp:
     prof = gp.load([tmp])["SLPS_250.88"]
     modes = prof.ranked_modes()
     check(len(modes) == 1 and modes[0]["frames"] == 1469 and modes[0]["pmodes"] == [0x0066, 0x8067],
-          "PMODE's blending bits do not split one picture; the never-shown zero DISPLAY is left out")
+          "PMODE's blending bits do not split one picture; the zero DISPLAY is left out")
+    check(prof.blank_frames() == 337 and "no picture yet" in prof.report(), "frames with no picture are counted apart")
     sug, warn = prof.suggestions()
     check(not any("timing" in w for w in warn), "the kernel's SetGsCrt timing writes are not the game's")
     check(not any("modes on screen" in w for w in warn), "one picture, no multi-mode warning")

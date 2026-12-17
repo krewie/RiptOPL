@@ -158,12 +158,13 @@ class Profile:
         """Pictures by frames shown, most first; each with its decoded geometry. The recorder keeps every distinct
         (PMODE, SMODE2, DISPLAY1, DISPLAY2); here those that put the same picture on the TV are one: PMODE's blending
         bits (ALP, MMOD, ...) change from frame to frame in many games (FFX: 0x0066 and 0x8067) and GSM ignores them.
-        The all-zero DISPLAY the kernel and games write while they set up, never shown, is left out."""
+        The all-zero DISPLAY the kernel and games write while they set up is no picture: left out here, its frames are
+        counted by blank_frames() (SH2: its first 5.6 s, before the game's first SetGsCrt)."""
         merged = {}
         for (pmode, smode2, d1, d2), e in self.modes.items():
             circuit = 2 if pmode & 2 else 1  # DISPLAY2 is what reaches the TV when circuit 2 is on
             shown = d2 if circuit == 2 else d1
-            if shown == 0 and not e["frames"]:
+            if shown == 0:
                 continue
             m = merged.get((smode2, circuit, shown))
             if m is None:
@@ -183,6 +184,9 @@ class Profile:
                             frame=bool(m["smode2"] & 2), height=geo["lines"]))
         out.sort(key=lambda m: (-m["frames"], -m["writes"]))
         return out
+
+    def blank_frames(self):
+        return sum(e["frames"] for (pmode, _, d1, d2), e in self.modes.items() if (d2 if pmode & 2 else d1) == 0)
 
     def main_modes(self):
         """The modes that were really on screen: at least half a second and 1% of the frames. The rest are the
@@ -267,6 +271,8 @@ class Profile:
         total = sum(m["frames"] for m in ranked) or 1
         main = [(m["smode2"], m["circuit"], m["shown"]) for m in self.main_modes()]
         out.append("  (* the main mode, + also on screen; height is DH+1 as the game wrote it)")
+        if self.blank_frames():
+            out.append("    no picture yet (DISPLAY 0, before the game set its mode): %d frames" % self.blank_frames())
         for m in ranked:
             geo = m["geo"]
             key = (m["smode2"], m["circuit"], m["shown"])

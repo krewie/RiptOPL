@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp:
     prof = games["SLPM_650.98"]
     check(len(prof.files) == 2 and prof.vblanks == 42000, "frames add up over runs")
     modes = prof.ranked_modes()
-    check(modes[0]["display2"] == SH2_GAME and modes[0]["frames"] == 39900, "the gameplay mode leads, frames merged")
+    check(modes[0]["shown"] == SH2_GAME and modes[0]["frames"] == 39900, "the gameplay mode leads, frames merged")
     check(modes[0]["geo"]["DX"] == 652 and modes[0]["geo"]["DY"] == 50 and modes[0]["geo"]["MAGH"] == 4 and
           modes[0]["geo"]["DH"] == 895 and modes[0]["geo"]["width"] == 512, "DISPLAY2 decoded as in the SH2 findings")
     check(len(prof.main_modes()) == 2, "boot mode counted, the two-frame transition left out")
@@ -171,6 +171,41 @@ for label in ("jal     profile_write", "jal     profile_csr", "jal     profile_s
     check(i > 0 and engine.rfind("#ifdef GSM_PROFILE", 0, i) > engine.rfind("#endif", 0, i), label + " is guarded")
 mods = read("ee_core/include/modules.h")
 check(re.search(r"#ifdef GSM_PROFILE\n(?:\s*//[^\n]*\n)*\s*OPL_MODULE_ID_GSMPROF,\n#endif", mods) is not None, "module ID guarded")
+# -- FFX (SLPS_250.88), the first record from hardware: PMODE alternates 0x0066 / 0x8067 over one picture, the kernel's
+#    SetGsCrt writes the timing registers, Debug Colors write BGCOLOR from ee_core --
+FFX = 0x0019F9FF0204027C
+ffx = Rec("SLPS_250.88")
+ffx.put("<I", "GSMP_H_VBLANKS", 1469)
+ffx.crt(0, 1, 0x02, 0, 2, 0)
+ffx.mode(0, 0x8067, 0x1, FFX, 1396, 1103, 366, 0x0011FCD8)
+ffx.mode(1, 0x0066, 0x1, FFX, 4, 366, 0, 0x002D9A50)
+ffx.mode(2, 0x0066, 0x1, FFX, 1395, 0, 366, 0x002D9A20)
+ffx.mode(3, 0x0066, 0x1, 0, 2, 0, 0, 0x002D9A20)
+ffx.csr(0, 0x002D3AE4, 6, gp.CTX_USER, 1402)
+for i, (pc, reg) in enumerate(((0x8000C18C, 4), (0x8000C1A0, 5), (0x8000C1D0, 6), (0x8000C200, 3))):
+    ffx.site(i, pc, reg, gp.CTX_KERNEL, 4)
+    at = D["GSMP_VALUE"] + i * D["GSMP_VALUE_SIZE"]
+    ffx.put("<Q", D["GSMP_V_VALUE"], 0x1234 + i, at)
+    ffx.put("<B", D["GSMP_V_REG"], reg, at)
+    ffx.put("<I", D["GSMP_V_COUNT"], 4, at)
+ffx.site(4, 0x00088690, 14, gp.CTX_USER, 7)
+with tempfile.TemporaryDirectory() as tmp:
+    (Path(tmp) / "SLPS_250.88_1.BIN").write_bytes(bytes(ffx.b))
+    (Path(tmp) / "SLPS_250.88_2.BIN").write_bytes(b"")  # created at launch, never filled: skipped
+    prof = gp.load([tmp])["SLPS_250.88"]
+    modes = prof.ranked_modes()
+    check(len(modes) == 1 and modes[0]["frames"] == 1469 and modes[0]["pmodes"] == [0x0066, 0x8067],
+          "PMODE's blending bits do not split one picture; the never-shown zero DISPLAY is left out")
+    sug, warn = prof.suggestions()
+    check(not any("timing" in w for w in warn), "the kernel's SetGsCrt timing writes are not the game's")
+    check(not any("modes on screen" in w for w in warn), "one picture, no multi-mode warning")
+    check(any("Debug Colors" in w for w in warn), "ee_core's BGCOLOR writes are named")
+    check("RiptOPL" in prof.report() and "00088690 BGCOLOR  RiptOPL" in prof.report(), "ee_core addresses are RiptOPL's")
+    ffx.put("<I", D["GSMP_V_COUNT"], 6, D["GSMP_VALUE"])  # two SYNCH1 writes more than the kernel made
+    (Path(tmp) / "SLPS_250.88_1.BIN").write_bytes(bytes(ffx.b))
+    sug, warn = gp.load([tmp])["SLPS_250.88"].suggestions()
+    check(any("timing (SYNCH1)" in w for w in warn), "timing writes beyond the kernel's are the game's")
+
 irx = read("modules/iopcore/gsmprof/gsmprof.c")
 check("O_WRONLY | O_CREAT | O_TRUNC" in irx and "gsmp_card_path" in irx, "writer path and flags")
 check("mkdir" not in irx and "O_RDONLY" not in irx, "the IGR writer only opens and writes (the launcher picks the file)")

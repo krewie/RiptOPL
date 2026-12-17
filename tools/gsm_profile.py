@@ -53,6 +53,21 @@ def ctx_text(ctx):
     return "+".join(names) or "?"
 
 
+def owner(pc):
+    """Whose code made the access, by address: the BIOS kernel (0x80000000 up), RiptOPL's ee_core (it lives in
+    0x80000-0xFFFFF, below every game) or the game (0x100000 up, its ELF and the modules it loads)."""
+    if pc >= 0x80000000:
+        return "kernel"
+    if 0x80000 <= pc < 0x100000:
+        return "RiptOPL"
+    return "game"
+
+
+def where(pc, ctx):
+    o = owner(pc)
+    return o if o != "game" else ("game, interrupt" if ctx & CTX_IRQ else "game")
+
+
 def cstr(raw):
     return raw.split(b"\0", 1)[0].decode("ascii", "replace")
 
@@ -140,16 +155,32 @@ class Profile:
         return vblanks / (59.94 if self.ntsc() else 50.0)
 
     def ranked_modes(self):
-        """Modes by frames shown, most first; each with its decoded geometry."""
-        out = []
+        """Pictures by frames shown, most first; each with its decoded geometry. The recorder keeps every distinct
+        (PMODE, SMODE2, DISPLAY1, DISPLAY2); here those that put the same picture on the TV are one: PMODE's blending
+        bits (ALP, MMOD, ...) change from frame to frame in many games (FFX: 0x0066 and 0x8067) and GSM ignores them.
+        The all-zero DISPLAY the kernel and games write while they set up, never shown, is left out."""
+        merged = {}
         for (pmode, smode2, d1, d2), e in self.modes.items():
             circuit = 2 if pmode & 2 else 1  # DISPLAY2 is what reaches the TV when circuit 2 is on
-            geo = display(d2 if circuit == 2 else d1)
-            interlaced, frame = bool(smode2 & 1), bool(smode2 & 2)
+            shown = d2 if circuit == 2 else d1
+            if shown == 0 and not e["frames"]:
+                continue
+            m = merged.get((smode2, circuit, shown))
+            if m is None:
+                m = merged[(smode2, circuit, shown)] = dict(e, pmodes=[], smode2=smode2, circuit=circuit, shown=shown)
+                m["writes"] = m["frames"] = 0
+            m["pmodes"].append(pmode)
+            m["writes"] += e["writes"]
+            m["frames"] += e["frames"]
+            if e["first_vb"] < m["first_vb"]:
+                m["first_vb"], m["pc"] = e["first_vb"], e["pc"]
+        out = []
+        for m in merged.values():
+            geo = display(m["shown"])
             # (DH+1)/(MAGV+1) as the game wrote it. Not normalised: games differ in how they count interlaced lines
             # (SH2 writes DH 895 for its 448-line picture, the BIOS modes DH 447), and GSM adapts both.
-            out.append(dict(e, pmode=pmode, smode2=smode2, display1=d1, display2=d2, circuit=circuit, geo=geo,
-                            interlaced=interlaced, frame=frame, height=geo["lines"]))
+            out.append(dict(m, pmodes=sorted(m["pmodes"]), geo=geo, interlaced=bool(m["smode2"] & 1),
+                            frame=bool(m["smode2"] & 2), height=geo["lines"]))
         out.sort(key=lambda m: (-m["frames"], -m["writes"]))
         return out
 
@@ -167,8 +198,8 @@ class Profile:
         sug, warn = [], []
         modes = self.main_modes()
         main = modes[0] if modes else None
-        game_csr = {k: v for k, v in self.csr.items() if v["ctx"] & (CTX_IRQ | CTX_USER)}
-        byte_reads = [k for k in self.csr if k[1] in (0, 1)]
+        game_csr = {k: v for k, v in self.csr.items() if owner(k[0]) == "game"}
+        byte_reads = [k for k in game_csr if k[1] in (0, 1)]
         interlaced = main["interlaced"] if main else any(i for i, _, _ in self.crt)
 
         if main:
@@ -190,13 +221,23 @@ class Profile:
         if byte_reads:
             warn.append("byte reads of CSR at %s: FIELD Flipping cannot change those, a patch is needed" %
                         ", ".join("%08X" % pc for pc, _ in byte_reads))
-        raster = sorted({REGS[reg] for reg, _ in self.values if REGS[reg] in ("SYNCH1", "SYNCH2", "SYNCV", "SRFSH")})
+        # Timing registers the GAME wrote: the kernel's SetGsCrt writes them too, on every call. The write places say
+        # how many writes were the kernel's; any more than that were the game's (or RiptOPL's, which writes none).
+        timing = ("SYNCH1", "SYNCH2", "SYNCV", "SRFSH")
+        raster = []
+        for name in timing:
+            total = sum(c for (reg, _), c in self.values.items() if REGS[reg] == name)
+            kernel = sum(e["count"] for (pc, reg), e in self.sites.items() if REGS[reg & 31] == name and owner(pc) == "kernel")
+            if total > kernel:
+                raster.append(name)
         if raster:
             warn.append("the game programs its own timing (%s): GSM may fight it" % ", ".join(raster))
         if len(modes) > 1:
             warn.append("%d modes on screen (%s): one GSM setting must cover them all" % (
                 len(modes), ", ".join("%d wide, DH+1 %d, SMODE2 0x%X" % (m["geo"]["width"], m["height"], m["smode2"])
                                       for m in modes)))
+        if any(owner(pc) == "RiptOPL" and REGS[reg & 31] == "BGCOLOR" for pc, reg in self.sites):
+            warn.append("Debug Colors were on: their BGCOLOR writes take places in the tables (they are RiptOPL's, not the game's)")
         if self.overflow:
             warn.append("tables full: %s (more values than listed)" % ", ".join(n for b, n in OVF.items() if self.overflow & b))
         if not self.flags & F_VBLANK:
@@ -224,17 +265,17 @@ class Profile:
         out.append("Display modes (by time on screen):")
         ranked = self.ranked_modes()
         total = sum(m["frames"] for m in ranked) or 1
-        main = [(m["pmode"], m["smode2"], m["display1"], m["display2"]) for m in self.main_modes()]
+        main = [(m["smode2"], m["circuit"], m["shown"]) for m in self.main_modes()]
         out.append("  (* the main mode, + also on screen; height is DH+1 as the game wrote it)")
         for m in ranked:
             geo = m["geo"]
-            key = (m["pmode"], m["smode2"], m["display1"], m["display2"])
+            key = (m["smode2"], m["circuit"], m["shown"])
             out.append("  %s %dx%d %s  %5.1f%%  %d frames, %d writes, first at %.1f s by %08X" % (
                 "*" if main and key == main[0] else ("+" if key in main else " "), geo["width"], m["height"],
                 ("FRAME" if m["frame"] else "FIELD") if m["interlaced"] else "progressive",
                 100.0 * m["frames"] / total, m["frames"], m["writes"], self.seconds(m["first_vb"]), m["pc"]))
-            out.append("      SMODE2 0x%X PMODE 0x%04X circuit %d DISPLAY%d 0x%016X: DX %d DY %d MAGH %d MAGV %d DW %d DH %d" % (
-                m["smode2"], m["pmode"], m["circuit"], m["circuit"], m["display2"] if m["circuit"] == 2 else m["display1"],
+            out.append("      SMODE2 0x%X PMODE %s circuit %d DISPLAY%d 0x%016X: DX %d DY %d MAGH %d MAGV %d DW %d DH %d" % (
+                m["smode2"], "/".join("0x%04X" % p for p in m["pmodes"]), m["circuit"], m["circuit"], m["shown"],
                 geo["DX"], geo["DY"], geo["MAGH"], geo["MAGV"], geo["DW"], geo["DH"]))
         if self.values:
             out.append("")
@@ -248,12 +289,12 @@ class Profile:
         if not self.csr:
             out.append("  none")
         for (pc, width), e in sorted(self.csr.items(), key=lambda kv: -kv[1]["count"]):
-            out.append("  %08X %-16s %-16s x%d, first at %.1f s" % (pc, LOADS[width & 7], ctx_text(e["ctx"]), e["count"],
+            out.append("  %08X %-16s %-16s x%d, first at %.1f s" % (pc, LOADS[width & 7], where(pc, e["ctx"]), e["count"],
                                                                    self.seconds(e["first_vb"])))
         out.append("")
         out.append("GS write places:")
         for (pc, reg), e in sorted(self.sites.items(), key=lambda kv: -kv[1]["count"]):
-            out.append("  %08X %-8s %-16s x%d" % (pc, REGS[reg & 31], ctx_text(e["ctx"]), e["count"]))
+            out.append("  %08X %-8s %-16s x%d" % (pc, REGS[reg & 31], where(pc, e["ctx"]), e["count"]))
         sug, warn = self.suggestions()
         out.append("")
         out.append("Suggested settings:")

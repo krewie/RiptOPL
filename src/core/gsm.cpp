@@ -11,6 +11,7 @@
 #
 */
 
+#include <sys/stat.h>
 #include "include/opl.h"
 #include "include/config.h"
 #include "include/util.h"
@@ -120,7 +121,38 @@ int GetGSMProfile(void)
     return gGSMProfile;
 }
 
-void GSMProfileHeader(void *at, const char *startup, unsigned int compat)
+/* The card file the record will go to on IGR exit: mc0 first, then mc1; the first free number from 1 to GSMP_RUNS
+   (all taken: GSMP_RUNS again). Chosen here, with the launcher's card stack, so that gsmprof.irx in the IGR only opens
+   and writes, as the freeze report writer does: folder creation and the numbering there hung the exit (FFX). */
+static void GSMProfilePickCard(gsm_profile_t *p)
+{
+    char path[40];
+    int slot, run, fd;
+
+    for (slot = 0; slot < 2; slot++) {
+        gsmp_card_path(path, slot, p->game_id, 1);
+        path[12] = '\0'; // "mcN:/RIPTGSM"
+        mkdir(path, 0777); // fails harmlessly when it is there already
+        for (run = 1; run < GSMP_RUNS; run++) {
+            gsmp_card_path(path, slot, p->game_id, run);
+            if ((fd = open(path, O_RDONLY)) < 0)
+                break;
+            close(fd);
+        }
+        // The folder must exist now, or the IGR's open fails: check by creating the file this run will replace.
+        gsmp_card_path(path, slot, p->game_id, run);
+        if ((fd = open(path, O_WRONLY | O_CREAT | O_TRUNC)) >= 0) {
+            close(fd);
+            p->save_slot = (u8)(slot + 1);
+            p->save_run = (u8)run;
+            LOG("GSM profile file: %s\n", path);
+            return;
+        }
+    }
+    LOG("GSM profile file: no memory card to save to\n");
+}
+
+void GSMProfileHeader(void *at, const char *startup, unsigned int compat, int pickCard)
 {
     gsm_profile_t *p = (gsm_profile_t *)at;
     int fd;
@@ -145,6 +177,8 @@ void GSMProfileHeader(void *at, const char *startup, unsigned int compat)
     p->gsm_xoff = (s16)gGSMXOffset;
     p->gsm_yoff = (s16)gGSMYOffset;
     p->gsm_fieldfix = (u8)gGSMFIELDFix;
+    if (pickCard)
+        GSMProfilePickCard(p);
 }
 #endif
 

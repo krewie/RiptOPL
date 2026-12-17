@@ -1566,7 +1566,7 @@ void sysLaunchLoaderElf(const char *filename, const char *mode_str, int size_cdv
         u8 *at = (u8 *)ModuleStorage + ModuleStorageSize;
         u32 top = ModuleStorage == (void *)OPL_MOD_STORAGE ? 0xD0000 : ((u32)ModuleStorage < 0x00100000u ? 0x00100000u : 0x02000000u);
         if ((u32)at + GSMP_BYTES <= top) {
-            GSMProfileHeader(at, filename, compatflags);
+            GSMProfileHeader(at, filename, compatflags, !gArtAbandoned); // the card is chosen now, as the history write above
             gsmProfile = at;
             ModuleStorageSize += GSMP_BYTES;
             LOG("GSM profile record: %u bytes at %p\n", (unsigned int)GSMP_BYTES, at);

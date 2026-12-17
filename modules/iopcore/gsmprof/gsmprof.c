@@ -3,9 +3,10 @@
 
   ee_core loads this once, after the IGR IOP reboot, with ROM SIO2MAN and MCMAN already loaded. argv[1] is the
   IOP address (eight hex digits) where ee_core copied the 1 KB profile record (ee_core/include/gsm_profile.h).
-  It is written unchanged to mc0:/RIPTGSM/<game ID>_<n>.BIN (mc1 if slot 1 has no card), n the first free number
-  from 1 to 9; with all nine taken, _9 is written again. Every run of a game thereby keeps its own file, since
-  nothing switches profiling off by itself. tools/gsm_profile.py decodes the files on a PC.
+  It writes the record unchanged to the file the launcher chose at launch (save_slot, save_run:
+  mcN:/RIPTGSM/<game ID>_<n>.BIN), and does nothing else: one open, one write, one close, as freezediag.irx does.
+  Creating the folder and finding a free number happen in the launcher, with its own card stack; done here, with
+  the ROM card driver, the IGR exit hung (FFX). tools/gsm_profile.py decodes the files on a PC.
 */
 
 #include "irx_imports.h"
@@ -13,8 +14,6 @@
 
 #define MODNAME "gsmprof"
 IRX_ID(MODNAME, 1, 1);
-
-#define GSMP_RUNS 9
 
 static unsigned int parse_hex8(const char *s)
 {
@@ -36,72 +35,25 @@ static unsigned int parse_hex8(const char *s)
     return v;
 }
 
-// "mcN:/RIPTGSM/" + the game ID (letters, digits, '_' and '.' only; anything else becomes '_') + "_n.BIN"
-static int make_path(char *path, int slot, const char *id, int run)
-{
-    static const char dir[] = "mc0:/RIPTGSM/";
-    int len = 0, i;
-
-    for (i = 0; dir[i] != '\0'; i++)
-        path[len++] = dir[i];
-    path[2] = (char)('0' + slot);
-    for (i = 0; i < 15 && id[i] != '\0'; i++) {
-        char c = id[i];
-        int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
-        path[len++] = ok ? c : '_';
-    }
-    if (i == 0) {
-        const char *none = "UNKNOWN";
-        for (i = 0; none[i] != '\0'; i++)
-            path[len++] = none[i];
-    }
-    path[len++] = '_';
-    path[len++] = (char)('0' + run);
-    path[len++] = '.';
-    path[len++] = 'B';
-    path[len++] = 'I';
-    path[len++] = 'N';
-    path[len] = '\0';
-    return len;
-}
-
-static int save(int slot, const gsm_profile_t *p)
-{
-    char path[48];
-    int run, fd, written;
-
-    make_path(path, slot, p->game_id, 1);
-    path[12] = '\0'; // "mcN:/RIPTGSM"
-    mkdir(path);     // fails harmlessly when it is there already
-
-    for (run = 1; run < GSMP_RUNS; run++) {
-        make_path(path, slot, p->game_id, run);
-        fd = open(path, O_RDONLY);
-        if (fd < 0)
-            break;
-        close(fd);
-    }
-    make_path(path, slot, p->game_id, run);
-
-    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC);
-    if (fd < 0)
-        return 0;
-    written = write(fd, (void *)p, GSMP_BYTES);
-    close(fd);
-    return written == GSMP_BYTES; // no card in this slot: the open above failed
-}
-
 int _start(int argc, char *argv[])
 {
     const gsm_profile_t *p;
+    char path[40];
+    int fd;
 
     if (argc < 2 || argv[1] == NULL)
         return MODULE_NO_RESIDENT_END;
     p = (const gsm_profile_t *)parse_hex8(argv[1]);
     if (p == NULL || p->magic != GSMP_MAGIC)
         return MODULE_NO_RESIDENT_END;
+    if (p->save_slot < 1 || p->save_slot > 2 || p->save_run < 1 || p->save_run > GSMP_RUNS)
+        return MODULE_NO_RESIDENT_END; // the launcher found no card with room for the folder
 
-    if (!save(0, p))
-        save(1, p);
+    gsmp_card_path(path, p->save_slot - 1, p->game_id, p->save_run);
+    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd < 0)
+        return MODULE_NO_RESIDENT_END;
+    write(fd, (void *)p, GSMP_BYTES);
+    close(fd);
     return MODULE_NO_RESIDENT_END;
 }

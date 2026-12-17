@@ -41,6 +41,8 @@
 #define GSMP_H_GSM_XOFF     0x4C /* s16 */
 #define GSMP_H_GSM_YOFF     0x4E /* s16 */
 #define GSMP_H_GSM_FIELDFIX 0x50 /* u8 */
+#define GSMP_H_SAVE_SLOT    0x51 /* u8, 1 + the card slot the launcher chose for the file, 0: none (nothing is saved) */
+#define GSMP_H_SAVE_RUN     0x52 /* u8, the file's number, 1 to GSMP_RUNS */
 #define GSMP_H_VBLANKS      0x60 /* u32, VBlanks counted while the game ran (from its first pad open) */
 #define GSMP_H_GS_WRITES    0x64 /* u32, trapped GS writes: also the record's sequence clock */
 #define GSMP_H_CSR_READS    0x68 /* u32 */
@@ -164,7 +166,7 @@ typedef struct
     u32 compat;
     u8 gsm_enabled, gsm_vmode, gsm_hscale, gsm_vscale;
     s16 gsm_xoff, gsm_yoff;
-    u8 gsm_fieldfix, pad0[15];
+    u8 gsm_fieldfix, save_slot, save_run, pad0[13];
     u32 vblanks, gs_writes, csr_reads, other;
     u16 overflow;
     u8 cur_mode, flags;
@@ -190,9 +192,42 @@ GSMP_CHECK_AT(9, offsetof(gsm_profile_t, site) == GSMP_SITE && sizeof(gsmp_site_
 GSMP_CHECK_AT(10, offsetof(gsm_profile_t, value) == GSMP_VALUE && sizeof(gsmp_value_t) == GSMP_VALUE_SIZE);
 GSMP_CHECK_AT(11, offsetof(gsm_profile_t, csr) == GSMP_CSR && sizeof(gsmp_csr_t) == GSMP_CSR_SIZE);
 GSMP_CHECK_AT(12, offsetof(gsmp_mode_t, frames) == GSMP_M_FRAMES && offsetof(gsmp_mode_t, pc) == GSMP_M_PC);
+GSMP_CHECK_AT(14, offsetof(gsm_profile_t, save_slot) == GSMP_H_SAVE_SLOT && offsetof(gsm_profile_t, save_run) == GSMP_H_SAVE_RUN);
 GSMP_CHECK_AT(13, offsetof(gsmp_mode_t, smode2) == GSMP_M_SMODE2 && offsetof(gsmp_csr_t, first_vblank) == GSMP_R_FIRST_VB);
 #undef GSMP_CHECK
 #undef GSMP_CHECK_AT
+
+#define GSMP_RUNS 9 /* files kept per game: <ID>_1.BIN .. <ID>_9.BIN; with all nine taken, _9 is written again */
+
+/* The file's path: "mcN:/RIPTGSM/" + the game ID (letters, digits, '_' and '.'; anything else becomes '_') + "_n.BIN".
+   path needs 40 bytes. Shared by the launcher, which picks the slot and number, and gsmprof.irx, which writes it. */
+static inline int gsmp_card_path(char *path, int slot, const char *id, int run)
+{
+    static const char dir[] = "mc0:/RIPTGSM/";
+    int len = 0, i;
+
+    for (i = 0; dir[i] != '\0'; i++)
+        path[len++] = dir[i];
+    path[2] = (char)('0' + slot);
+    for (i = 0; i < 15 && id[i] != '\0'; i++) {
+        char c = id[i];
+        int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+        path[len++] = ok ? c : '_';
+    }
+    if (i == 0) {
+        static const char none[] = "UNKNOWN";
+        for (i = 0; none[i] != '\0'; i++)
+            path[len++] = none[i];
+    }
+    path[len++] = '_';
+    path[len++] = (char)('0' + run);
+    path[len++] = '.';
+    path[len++] = 'B';
+    path[len++] = 'I';
+    path[len++] = 'N';
+    path[len] = '\0';
+    return len;
+}
 #endif
 
 #endif

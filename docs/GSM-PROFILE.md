@@ -15,7 +15,9 @@ python tools/build_edition.py riptopl --configuration gsmprofile
 2. Play the parts that matter: boot logos, menus, gameplay, FMVs.
 3. Leave with the IGR combo (L1+L2+R1+R2+Start+Select, or your own). The record is written to
    `mc0:/RIPTGSM/<game ID>_<n>.BIN` (mc1 when slot 1 has no card). Every run gets the next number, 1 to 9, so nothing
-   is overwritten until the ninth. Powering off loses the run: it lives in RAM until the exit.
+   is overwritten until the ninth. RiptOPL picks the card and number, and creates the folder and an empty file, when
+   the game starts; the exit only fills that file in. An empty file is a run that never reached the exit (powered
+   off, or a hang): the script skips it.
 4. Copy `RIPTGSM` to a PC and run `python3 tools/gsm_profile.py RIPTGSM/` (add `--csv compat.csv` for a list).
    The runs of a game are merged into one report with suggested settings.
 

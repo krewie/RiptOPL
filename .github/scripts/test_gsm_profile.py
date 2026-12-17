@@ -172,7 +172,10 @@ for label in ("jal     profile_write", "jal     profile_csr", "jal     profile_s
 mods = read("ee_core/include/modules.h")
 check(re.search(r"#ifdef GSM_PROFILE\n(?:\s*//[^\n]*\n)*\s*OPL_MODULE_ID_GSMPROF,\n#endif", mods) is not None, "module ID guarded")
 irx = read("modules/iopcore/gsmprof/gsmprof.c")
-check("mc0:/RIPTGSM/" in irx and "O_WRONLY | O_CREAT | O_TRUNC" in irx, "writer path and flags")
+check("O_WRONLY | O_CREAT | O_TRUNC" in irx and "gsmp_card_path" in irx, "writer path and flags")
+check("mkdir" not in irx and "O_RDONLY" not in irx, "the IGR writer only opens and writes (the launcher picks the file)")
+check("mc0:/RIPTGSM/" in read("ee_core/include/gsm_profile.h"), "card folder")
+check("GSMProfilePickCard" in read("src/core/gsm.cpp"), "the launcher picks the card file")
 check(len("mc0:/RIPTGSM/") + 15 + len("_9.BIN") - len("mc0:/") <= 31 + len("RIPTGSM/"), "card names stay short")
 
 if FAILURES:

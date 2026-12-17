@@ -275,6 +275,10 @@ def load(paths, merge=True):
     for f in files:
         with open(f, "rb") as fh:
             data = fh.read()
+        if not data:
+            # The launcher creates the file when the game starts; it stays empty if the game never reached IGR exit
+            print("note: %s is empty: that run was not saved (no IGR exit)" % f, file=sys.stderr)
+            continue
         prof = Profile()
         prof.add(f, data)
         key = prof.game if merge else f

@@ -62,7 +62,7 @@ GSMSourceGSRegs:    .space 88
 GSMDestGSRegs:      .space 88
 
 .globl GSMFlags
-GSMFlags: .space 22 # the last byte: TRACK_ONLY (RetroAchievements cards, the in-game menu)
+GSMFlags: .space 23 # byte 19: TRACK_ONLY (RetroAchievements cards, the in-game menu); byte 22: Height_fix
 
 .p2align 4                                          # align 16 bytes (IMPORTANT!!!)
 
@@ -830,6 +830,22 @@ have_DISPLAY_write_7:
     dsrl32  $t1, $a1, 12
     andi    $t1, $t1, 0x07FF
     addi    $t1, $t1, 1                             # Source_Height = Source_DH + 1
+
+    # Height fix (per game, off by default). Some games program a doubled DH for a single-height
+    # picture: Silent Hill 2/3 write DH 895 for 448 lines, which the per-game "DH 447" cheats used to
+    # correct. Only the height GSM adapts from changes; the game's own register value is untouched.
+    lbu     $t2, Height_fix($s2)                    # t2 = Height_fix
+    beqz    $t2, have_DISPLAY_write_hfix_done       # 0 = off
+    addiu   $t3, $t2, -1                            # (delay slot) t3 = Height_fix - 1
+    bnez    $t3, have_DISPLAY_write_hfix_force      # 2 = force 448 lines
+    sltiu   $t3, $t1, 577                           # (delay slot) t3 = (Source_Height <= 576)
+    bnez    $t3, have_DISPLAY_write_hfix_done       # 1 = halve, but only a source taller than 576 lines
+    nop
+    b       have_DISPLAY_write_hfix_done
+    srl     $t1, $t1, 1                             # (delay slot) Source_Height = Source_Height / 2
+have_DISPLAY_write_hfix_force:
+    li      $t1, 448                                # Source_Height = 448
+have_DISPLAY_write_hfix_done:
     divu    $zero, $t1, $t0                         # LO = Source_Pixels_Height = Source_Height / Source_Height_Scale
     dsrl32  $t0, $v1, 12
     andi    $t5, $t0, 0x07FF

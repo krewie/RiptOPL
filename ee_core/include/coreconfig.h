@@ -53,6 +53,7 @@ struct GsmConfig_t
     int FIELD_fix;
     u8 h_scale;
     u8 v_scale;
+    u8 height_fix; // 0 = off, 1 = halve a source taller than 576 lines, 2 = force 448 lines
 };
 
 

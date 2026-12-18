@@ -310,6 +310,7 @@ public:
             config->GsmConfig.FIELD_fix = gsm_config.FIELD_fix;
             config->GsmConfig.h_scale = gsm_config.h_scale;
             config->GsmConfig.v_scale = gsm_config.v_scale;
+            config->GsmConfig.height_fix = gsm_config.height_fix;
         }
 
         config->IgrAltCombo = guiIgrComboMask(gIgrAltCombo); // the user's own IGR combo, 0: the usual ones

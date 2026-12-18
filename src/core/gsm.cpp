@@ -28,6 +28,7 @@ static int gGSMXOffset;  // 0 - Off, Any other positive or negative value - Rela
 static int gGSMYOffset;  // 0 - Off, Any other positive or negative value - Relative position for Y Offset
 static int gGSMHScale;
 static int gGSMVScale;
+static int gGSMHeightFix;
 static int gGSMFIELDFix; // Enables/disables the FIELD flipping emulation option. 0 for Off, 1 for On.
 
 void InitGSMConfig(config_set_t *configSet)
@@ -42,6 +43,7 @@ void InitGSMConfig(config_set_t *configSet)
     gGSMYOffset = 0;
     gGSMHScale = 0;
     gGSMVScale = 0;
+    gGSMHeightFix = 0;
     gGSMFIELDFix = 0;
 
     if (configGetInt(configSet, CONFIG_ITEM_GSMSOURCE, &gGSMSource)) {
@@ -75,6 +77,8 @@ void InitGSMConfig(config_set_t *configSet)
                     configGetInt(configGame, CONFIG_ITEM_GSMHSCALE, &gGSMHScale);
                 if (!configGetInt(configSet, CONFIG_ITEM_GSMVSCALE, &gGSMVScale))
                     configGetInt(configGame, CONFIG_ITEM_GSMVSCALE, &gGSMVScale);
+                if (!configGetInt(configSet, CONFIG_ITEM_GSMHEIGHTFIX, &gGSMHeightFix))
+                    configGetInt(configGame, CONFIG_ITEM_GSMHEIGHTFIX, &gGSMHeightFix);
                 if (!configGetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, &gGSMFIELDFix))
                     configGetInt(configGame, CONFIG_ITEM_GSMFIELDFIX, &gGSMFIELDFix);
             }
@@ -85,6 +89,7 @@ void InitGSMConfig(config_set_t *configSet)
             configGetInt(configSet, CONFIG_ITEM_GSMYOFFSET, &gGSMYOffset);
             configGetInt(configSet, CONFIG_ITEM_GSMHSCALE, &gGSMHScale);
             configGetInt(configSet, CONFIG_ITEM_GSMVSCALE, &gGSMVScale);
+            configGetInt(configSet, CONFIG_ITEM_GSMHEIGHTFIX, &gGSMHeightFix);
             configGetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, &gGSMFIELDFix);
         }
     } else {
@@ -94,6 +99,7 @@ void InitGSMConfig(config_set_t *configSet)
             configGetInt(configGame, CONFIG_ITEM_GSMYOFFSET, &gGSMYOffset);
             configGetInt(configGame, CONFIG_ITEM_GSMHSCALE, &gGSMHScale);
             configGetInt(configGame, CONFIG_ITEM_GSMVSCALE, &gGSMVScale);
+            configGetInt(configGame, CONFIG_ITEM_GSMHEIGHTFIX, &gGSMHeightFix);
             configGetInt(configGame, CONFIG_ITEM_GSMFIELDFIX, &gGSMFIELDFix);
         }
     }
@@ -224,6 +230,9 @@ void PrepareGSM(char *cmdline, struct GsmConfig_t *config)
         config->v_scale = (gGSMVScale >= 1 && gGSMVScale <= 4)
                             ? (u8)gGSMVScale
                             : 0;
+
+        // 0 = off, 1 = halve a source taller than 576 lines, 2 = force 448 lines (see gsm_engine.S).
+        config->height_fix = (gGSMHeightFix >= 1 && gGSMHeightFix <= 2) ? (u8)gGSMHeightFix : 0;
 
         printf("[GSM DEBUG] HScale=%d VScale=%d\n",
             gGSMHScale, gGSMVScale);

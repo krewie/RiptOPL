@@ -95,3 +95,4 @@ GS_MODE_DTV_1080P=0x54
 
 .equ H_scale, 20
 .equ V_scale, 21
+.equ Height_fix, 22 # 0 = off, 1 = halve a source taller than 576 lines, 2 = force 448 lines

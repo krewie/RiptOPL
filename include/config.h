@@ -78,6 +78,7 @@ enum CONFIG_INDEX {
 #define CONFIG_ITEM_GSMYOFFSET          "$GSMYOffset"
 #define CONFIG_ITEM_GSMHSCALE           "$GSMHScale"
 #define CONFIG_ITEM_GSMVSCALE           "$GSMVScale"
+#define CONFIG_ITEM_GSMHEIGHTFIX        "$GSMHeightFix"
 #define CONFIG_ITEM_GSMFIELDFIX         "$GSMFIELDFix"
 
 // Per-Game CHEAT keys. -Bat-

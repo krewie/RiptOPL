@@ -1859,6 +1859,13 @@ struct UIItem diaGSConfig[] = {
     {UI_INT, GSMCFG_GSMVSCALE, 1, 1, -1, -5, 0, {.intvalue = {0, 0, 0, 4}}},
     {UI_BREAK},
 
+    // Source height fix: for games that program a doubled DH (e.g. Silent Hill 2/3 write DH 895 for
+    // a 448-line picture). Replaces the per-game "DH 447" cheats.
+    {UI_LABEL, 0, 1, 1, -1, -40, 0, {.label = {"Height Fix", -1}}},
+    {UI_SPACER},
+    {UI_ENUM, GSMCFG_GSMHEIGHTFIX, 1, 1, -1, 0, 0, {.intvalue = {0, 0}}},
+    {UI_BREAK},
+
     {UI_LABEL, 0, 1, 1, -1, -40, 0, {.label = {NULL, _STR_XOFFSET}}},
     {UI_SPACER},
     {UI_INT, GSMCFG_GSMXOFFSET, 1, 1, _STR_HINT_XOFFSET, -5, 0, {.intvalue = {0, 0, -100, 100}}},

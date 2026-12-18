@@ -129,6 +129,8 @@ static int GSMXOffset;
 static int GSMYOffset;
 static int GSMHScale;
 static int GSMVScale;
+static int GSMHeightFix; // 0 = Off, 1 = Halve tall source (> 576 lines), 2 = Force 448 lines
+static const char *gsmHeightFixNames[] = {"Off", "Halve if tall", "Force 448", NULL};
 static int GSMFIELDFix;
 // Set while the GSM page is being shown as the GLOBAL defaults page (Settings -> Display Settings),
 // where there is no game and therefore no per-game config set: the load/save legs must stay off
@@ -960,6 +962,7 @@ static void guiGameSetGSMSettingsState(void)
         configRemoveKey(configSet, CONFIG_ITEM_GSMYOFFSET);
         configRemoveKey(configSet, CONFIG_ITEM_GSMHSCALE);
         configRemoveKey(configSet, CONFIG_ITEM_GSMVSCALE);
+        configRemoveKey(configSet, CONFIG_ITEM_GSMHEIGHTFIX);
         configRemoveKey(configSet, CONFIG_ITEM_GSMFIELDFIX);
         guiGameLoadGSMConfig(configSet, configGetByType(CONFIG_GAME));
     } else if (previousSource != gGSMSource && gGSMSource == SETTINGS_PERGAME_MIXED) {
@@ -979,6 +982,7 @@ static void guiGameSetGSMSettingsState(void)
     diaSetEnabled(diaGSConfig, GSMCFG_GSMYOFFSET, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMHSCALE, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMVSCALE, EnableGSM);
+    diaSetEnabled(diaGSConfig, GSMCFG_GSMHEIGHTFIX, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMFIELDFIX, EnableGSM);
 }
 
@@ -1070,6 +1074,7 @@ int guiGameShowGSConfig(int forceGlobal)
 
     diaSetEnum(diaGSConfig, GSMCFG_GSMSOURCE, settingsSource);
     diaSetEnum(diaGSConfig, GSMCFG_GSMVMODE, gsmvmodeNames);
+    diaSetEnum(diaGSConfig, GSMCFG_GSMHEIGHTFIX, gsmHeightFixNames);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMSOURCE, !forceGlobal);
 
     if (forceGlobal)
@@ -1080,6 +1085,7 @@ int guiGameShowGSConfig(int forceGlobal)
     diaSetEnabled(diaGSConfig, GSMCFG_GSMYOFFSET, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMHSCALE, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMVSCALE, EnableGSM);
+    diaSetEnabled(diaGSConfig, GSMCFG_GSMHEIGHTFIX, EnableGSM);
     diaSetEnabled(diaGSConfig, GSMCFG_GSMFIELDFIX, EnableGSM);
 
     int ret = diaExecuteDialog(diaGSConfig, -1, 1, &guiGameGSMUpdater);
@@ -1733,6 +1739,7 @@ static void guiGameSaveGSMGlobalConfig(config_set_t *configGame)
     diaGetInt(diaGSConfig, GSMCFG_GSMYOFFSET, &GSMYOffset);
     diaGetInt(diaGSConfig, GSMCFG_GSMHSCALE, &GSMHScale);
     diaGetInt(diaGSConfig, GSMCFG_GSMVSCALE, &GSMVScale);
+    diaGetInt(diaGSConfig, GSMCFG_GSMHEIGHTFIX, &GSMHeightFix);
     diaGetInt(diaGSConfig, GSMCFG_GSMFIELDFIX, &GSMFIELDFix);
 
 #ifdef GSM_1080P
@@ -1745,6 +1752,7 @@ static void guiGameSaveGSMGlobalConfig(config_set_t *configGame)
     configSetInt(configGame, CONFIG_ITEM_GSMYOFFSET, GSMYOffset);
     configSetInt(configGame, CONFIG_ITEM_GSMHSCALE, GSMHScale);
     configSetInt(configGame, CONFIG_ITEM_GSMVSCALE, GSMVScale);
+    configSetInt(configGame, CONFIG_ITEM_GSMHEIGHTFIX, GSMHeightFix);
     configSetInt(configGame, CONFIG_ITEM_GSMFIELDFIX, GSMFIELDFix);
 }
 
@@ -2055,6 +2063,7 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
     diaGetInt(diaGSConfig, GSMCFG_GSMYOFFSET, &GSMYOffset);
     diaGetInt(diaGSConfig, GSMCFG_GSMHSCALE, &GSMHScale);
     diaGetInt(diaGSConfig, GSMCFG_GSMVSCALE, &GSMVScale);
+    diaGetInt(diaGSConfig, GSMCFG_GSMHEIGHTFIX, &GSMHeightFix);
     diaGetInt(diaGSConfig, GSMCFG_GSMFIELDFIX, &GSMFIELDFix);
 
 #ifdef GSM_1080P
@@ -2076,6 +2085,7 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
         result = configSetInt(configSet, CONFIG_ITEM_GSMYOFFSET, GSMYOffset);
         result = configSetInt(configSet, CONFIG_ITEM_GSMHSCALE, GSMHScale);
         result = configSetInt(configSet, CONFIG_ITEM_GSMVSCALE, GSMVScale);
+        result = configSetInt(configSet, CONFIG_ITEM_GSMHEIGHTFIX, GSMHeightFix);
         result = configSetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, GSMFIELDFix);
     } else if (gGSMSource == SETTINGS_PERGAME) {
         result = configSetInt(configSet, CONFIG_ITEM_GSMSOURCE, gGSMSource);
@@ -2106,6 +2116,11 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
         result = configSetInt(configSet, CONFIG_ITEM_GSMHSCALE, GSMHScale);
         result = configSetInt(configSet, CONFIG_ITEM_GSMVSCALE, GSMVScale);
 
+        if (GSMHeightFix != 0)
+            result = configSetInt(configSet, CONFIG_ITEM_GSMHEIGHTFIX, GSMHeightFix);
+        else
+            configRemoveKey(configSet, CONFIG_ITEM_GSMHEIGHTFIX);
+
         if (GSMFIELDFix != 0)
             result = configSetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, GSMFIELDFix);
         else
@@ -2120,6 +2135,7 @@ static int guiGameApplyConfig(config_set_t *configSet, item_list_t *support)
         configSetInt(configGame, CONFIG_ITEM_GSMYOFFSET, GSMYOffset);
         configSetInt(configGame, CONFIG_ITEM_GSMHSCALE, GSMHScale);
         configSetInt(configGame, CONFIG_ITEM_GSMVSCALE, GSMVScale);
+        configSetInt(configGame, CONFIG_ITEM_GSMHEIGHTFIX, GSMHeightFix);
         configSetInt(configGame, CONFIG_ITEM_GSMFIELDFIX, GSMFIELDFix);
     }
 
@@ -2295,6 +2311,7 @@ void guiGameRemoveGlobalSettings(config_set_t *configGame)
         configRemoveKey(configGame, CONFIG_ITEM_GSMYOFFSET);
         configRemoveKey(configGame, CONFIG_ITEM_GSMHSCALE);
         configRemoveKey(configGame, CONFIG_ITEM_GSMVSCALE);
+        configRemoveKey(configGame, CONFIG_ITEM_GSMHEIGHTFIX);
         configRemoveKey(configGame, CONFIG_ITEM_GSMFIELDFIX);
         // OSD Language
         configRemoveKey(configGame, CONFIG_ITEM_OSD_SETTINGS_LANGID);
@@ -2344,6 +2361,7 @@ void guiGameRemoveSettings(config_set_t *configSet)
         configRemoveKey(configSet, CONFIG_ITEM_GSMYOFFSET);
         configRemoveKey(configSet, CONFIG_ITEM_GSMHSCALE);
         configRemoveKey(configSet, CONFIG_ITEM_GSMVSCALE);
+        configRemoveKey(configSet, CONFIG_ITEM_GSMHEIGHTFIX);
         configRemoveKey(configSet, CONFIG_ITEM_GSMFIELDFIX);
 
         // Cheats
@@ -2434,6 +2452,7 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
     GSMYOffset = 0;
     GSMHScale = 0;
     GSMVScale = 0;
+    GSMHeightFix = 0;
     GSMFIELDFix = 0;
 
     // set global settings.
@@ -2444,6 +2463,7 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
     configGetInt(configGame, CONFIG_ITEM_GSMYOFFSET, &GSMYOffset);
     configGetInt(configGame, CONFIG_ITEM_GSMHSCALE, &GSMHScale);
     configGetInt(configGame, CONFIG_ITEM_GSMVSCALE, &GSMVScale);
+    configGetInt(configGame, CONFIG_ITEM_GSMHEIGHTFIX, &GSMHeightFix);
     configGetInt(configGame, CONFIG_ITEM_GSMFIELDFIX, &GSMFIELDFix);
 
     // override global with per-game settings if available and selected.
@@ -2469,6 +2489,7 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
         configGetInt(configSet, CONFIG_ITEM_GSMYOFFSET, &GSMYOffset);
         configGetInt(configSet, CONFIG_ITEM_GSMHSCALE, &GSMHScale);
         configGetInt(configSet, CONFIG_ITEM_GSMVSCALE, &GSMVScale);
+        configGetInt(configSet, CONFIG_ITEM_GSMHEIGHTFIX, &GSMHeightFix);
         configGetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, &GSMFIELDFix);
 
     } else if (gGSMSource == SETTINGS_PERGAME) {
@@ -2489,6 +2510,8 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
 
         if (!configGetInt(configSet, CONFIG_ITEM_GSMVSCALE, &GSMVScale))
             GSMVScale = 0;
+        if (!configGetInt(configSet, CONFIG_ITEM_GSMHEIGHTFIX, &GSMHeightFix))
+            GSMHeightFix = 0;
 
         if (!configGetInt(configSet, CONFIG_ITEM_GSMFIELDFIX, &GSMFIELDFix))
             GSMFIELDFix = 0;
@@ -2500,6 +2523,8 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
 
     if (GSMVScale < 0 || GSMVScale > 4)
         GSMVScale = 0;
+    if (GSMHeightFix < 0 || GSMHeightFix > 2)
+        GSMHeightFix = 0;
 
 #ifdef GSM_1080P
     // What the 1080p confirmation compares against at save time.
@@ -2515,6 +2540,7 @@ static void guiGameLoadGSMConfig(config_set_t *configSet, config_set_t *configGa
     diaSetInt(diaGSConfig, GSMCFG_GSMYOFFSET, GSMYOffset);
     diaSetInt(diaGSConfig, GSMCFG_GSMHSCALE, GSMHScale);
     diaSetInt(diaGSConfig, GSMCFG_GSMVSCALE, GSMVScale);
+    diaSetInt(diaGSConfig, GSMCFG_GSMHEIGHTFIX, GSMHeightFix);
     diaSetInt(diaGSConfig, GSMCFG_GSMFIELDFIX, GSMFIELDFix);
 }
 

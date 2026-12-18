@@ -41,6 +41,7 @@ for everything else.
 | **Forced custom display mode** | The video mode to output. See the list below. |
 | **H-POS** | Horizontal position offset, −100 to +100. Shifts the picture left/right. |
 | **V-POS** | Vertical position offset, −100 to +100. Shifts the picture up/down. |
+| **Height Fix** | Off by default. For games that program a doubled display height, such as Silent Hill 2 and 3 (they report 896 lines for a 448-line picture). **Halve if tall** treats any height over 576 lines as half; **Force 448** always treats the picture as 448 lines. Replaces the per-game "DH 447" cheats. |
 | **Emulate FIELD Flipping** | Compatibility fix for games that shake, tear, or judder under a progressive mode. Try this first when a game looks wrong *after* GSM is applied. |
 
 On the per-game page the mode list ends with **Default**, which means "follow the global setting".
@@ -177,6 +178,9 @@ Circle** to force Auto (interlaced) on a TV that can't take 480p. See [CONTROLS.
 This is what it exists for.
 
 **Picture off-centre** — adjust **H-POS** and **V-POS**.
+
+**Picture squashed, cut off, or a second copy of the frame below it** (Silent Hill 2 and 3, for
+example) — set **Height Fix** to **Halve if tall**.
 
 **Some scenes fine, others broken** — a few games switch video mode mid-run (typically for FMVs).
 Those tend to be poor GSM candidates; try a less aggressive mode or leave GSM off for that title.

@@ -3216,3 +3216,8 @@ gui_strings:
 - comment: Before a PS1 game over UDPFS starts in POPSTARTER. The numbers are two IP addresses, the server on the memory card and the server RiptOPL is connected to.
   label: POPS_UDPFS_SERVER_MISMATCH
   string: "POPSTARTER's UDPFS settings on the memory card name another server, so the game may not be found. The card says server %d.%d.%d.%d, RiptOPL is connected to %d.%d.%d.%d. Use RiptOPL's server for POPSTARTER too? No starts the game with the card's settings."
+- comment: GSM page row, default Off. For games that program a doubled display height (Silent Hill 2 and 3).
+  label: GSM_HEIGHT_FIX
+  string: Height Fix
+- label: HINT_GSM_HEIGHT_FIX
+  string: "For games whose picture is mis-scaled or doubled under GSM. Halve if tall: a height over 576 lines counts as half. Force 448: always 448 lines."
